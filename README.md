@@ -28,6 +28,8 @@ Si un agente puede conservar experiencias, decisiones, fuentes y relaciones a lo
 - Expandir recuerdos relacionados mediante un grafo limitado.
 - Registrar qué recuerdos fueron recuperados y cuántas veces.
 
+El [ejemplo de skill para agentes](skill/matrix-memory.example/SKILL.md) usa las herramientas de MCP 1.8.0 según los permisos de la aplicación. Incluye el [procedimiento para archivos en OneDrive y SharePoint](skill/matrix-memory.example/references/files.md).
+
 ## Arquitectura general
 
 ```mermaid
