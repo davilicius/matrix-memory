@@ -7,6 +7,7 @@
     "test": "deno test --node-modules-dir=manual --config supabase/functions/matrix-mcp/deno.json tests/mcp_test.ts tests/temporal_test.ts tests/telemetry_test.ts tests/protocol_test.ts tests/access_test.ts tests/current-topic_test.ts tests/spelling_test.ts"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.0",
     "@modelcontextprotocol/server": "2.4.0",
     "deno": "2.5.6",
     "postgres": "3.4.8",

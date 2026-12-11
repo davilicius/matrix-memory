@@ -5,13 +5,18 @@ import { addSpelling } from './spelling.ts';
 import { loadSpelling } from './spelling-db.ts';
 import { topicScopes, selectRecentTopics, resolveWithRecent } from './current-topic.ts';
 
-export function makeBackend(databaseUrl:string, ownerId:string):Backend {
+export function makeBackendFactory(databaseUrl:string,maxConnections=4) {
+  const sharedSql=postgres(databaseUrl,{prepare:false,max:maxConnections,idle_timeout:10,connect_timeout:10,max_lifetime:60});
+  return {forOwner:(ownerId:string)=>makeBackend(databaseUrl,ownerId,sharedSql),close:()=>sharedSql.end()};
+}
+
+export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:ReturnType<typeof postgres>):Backend {
   const OWNER = ownerId;
-  const sql=postgres(databaseUrl,{prepare:false,max:1,idle_timeout:10,connect_timeout:10,max_lifetime:60});
+  const sql=sharedSql??postgres(databaseUrl,{prepare:false,max:1,idle_timeout:10,connect_timeout:10,max_lifetime:60});
   async function tx(fn:(q:any)=>Promise<any>) {
     return await sql.begin(async(q:any)=>{
       await q`set local role authenticated`;
-      await q`select set_config('request.jwt.claim.sub',${OWNER},true),set_config('request.jwt.claims',${JSON.stringify({sub:OWNER,role:'authenticated'})},true),set_config('statement_timeout','12000',true),set_config('lock_timeout','3000',true)`;
+      await q`select set_config('matrix.owner',${OWNER},true),set_config('request.jwt.claim.sub',${OWNER},true),set_config('request.jwt.claims',${JSON.stringify({sub:OWNER,role:'authenticated'})},true),set_config('statement_timeout','12000',true),set_config('lock_timeout','3000',true)`;
       return await fn(q);
     });
   }

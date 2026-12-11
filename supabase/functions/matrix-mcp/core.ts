@@ -1,4 +1,4 @@
-import { permittedOperations, permittedCall, type OAuthIdentity, type AppRole, type AppAuthorizer } from './access.ts';
+import { permittedOperations, permittedCall, type OAuthIdentity, type AppRole, type AppAuthorizer, type AppAuthorization } from './access.ts';
 import { McpServer, WebStandardStreamableHTTPServerTransport, createMcpHandler, isLegacyRequest, type ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
@@ -88,7 +88,7 @@ export function makeServer(db:Backend, observe:(value:ToolObservation,name:strin
   return server;
 }
 export async function sha256(value:string) {return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))),b=>b.toString(16).padStart(2,'0')).join('');}
-export function makeHandler(db:Backend,authenticate:(token:string,report?:(reason:AuthFailure)=>void)=>Promise<OAuthIdentity|false>,resource:string,sink:EventSink=consoleSink,authorize:AppAuthorizer=async()=>null) {
+export function makeHandler(db:Backend|((identity:OAuthIdentity,grant:AppAuthorization)=>Backend),authenticate:(token:string,report?:(reason:AuthFailure)=>void)=>Promise<OAuthIdentity|false>,resource:string,sink:EventSink=consoleSink,authorize:AppAuthorizer=async()=>null,authorizationServer?:string,scopesSupported:string[]=['email']) {
   let minute=0,count=0;
   return async(req:Request):Promise<Response>=>{
     const started=performance.now();
@@ -111,7 +111,7 @@ export function makeHandler(db:Backend,authenticate:(token:string,report?:(reaso
     }
     try {
       if(req.method==='GET' && [new URL(metadataUrl).pathname,'/matrix-mcp/oauth-protected-resource'].includes(new URL(req.url).pathname)) {
-        event.method='discovery';return finish(Response.json({resource,resource_name:'Matrix Memory',authorization_servers:[new URL(resource).origin+'/auth/v1'],scopes_supported:['email'],bearer_methods_supported:['header']}),'success');
+        event.method='discovery';return finish(Response.json({resource,resource_name:'Matrix Memory',authorization_servers:[authorizationServer??new URL(resource).origin+'/auth/v1'],scopes_supported:scopesSupported,bearer_methods_supported:['header']}),'success');
       }
       const origin=req.headers.get('origin');
       if(origin && !['https://chatgpt.com','https://chat.openai.com'].includes(origin))return reject(403,'ORIGIN_DENIED','Forbidden');
@@ -119,10 +119,12 @@ export function makeHandler(db:Backend,authenticate:(token:string,report?:(reaso
       const token=authorization.startsWith('Bearer ')?authorization.slice(7):'';
       let authFailure:AuthFailure='AUTH_INVALID';
       const identity=token&&token.length<=8192?await authenticate(token,reason=>{authFailure=reason;}):false;
-      if(!identity)return reject(401,authFailure,'Unauthorized',{'WWW-Authenticate':`Bearer realm="Matrix", resource_metadata="${metadataUrl}", scope="email"`});
-      let role:AppRole|null;
-      try {role=await authorize(identity);}catch {return finish(new Response('Authorization unavailable',{status:503}),'error','APP_AUTH_UNAVAILABLE');}
-      if(!role)return reject(403,'APP_NOT_ALLOWED','Application access denied');
+      if(!identity)return reject(401,authFailure,'Unauthorized',{'WWW-Authenticate':`Bearer realm="Matrix", resource_metadata="${metadataUrl}", scope="${scopesSupported.join(' ')}"`});
+      let grant:AppAuthorization|null;
+      try {grant=await authorize(identity);}catch {return finish(new Response('Authorization unavailable',{status:503}),'error','APP_AUTH_UNAVAILABLE');}
+      if(!grant)return reject(403,'APP_NOT_ALLOWED','Application access denied');
+      const role:AppRole=typeof grant==='string'?grant:grant.role;
+      if(!['reader','writer','manager'].includes(role))return reject(403,'APP_NOT_ALLOWED','Application access denied');
       event.application_role=role;
       if(req.method!=='POST')return reject(405,'METHOD_NOT_ALLOWED','Method not allowed',{Allow:'POST'});
       const now=Math.floor(Date.now()/60000);if(now!==minute){minute=now;count=0;}
@@ -149,7 +151,8 @@ export function makeHandler(db:Backend,authenticate:(token:string,report?:(reaso
           !permittedCall(role,item.params.name,item.params.arguments))return reject(403,'PERMISSION_DENIED','Operation not permitted');
       }
       const bounded=new Request(req.url,{method:'POST',headers:req.headers,body:bytes});
-      server=makeServer(db,(observation,name,rpcId)=>{
+      const requestBackend=typeof db==='function'?db(identity,grant):db;
+      server=makeServer(requestBackend,(observation,name,rpcId)=>{
         toolObserved=true;
         const index=messages.findIndex((m,i)=>m?.id===rpcId&&!batchEvents.has(i));
         const target=index>=0?{...event,method:'tools/call',operation:safeOperation(name),batch_index:index}:event;

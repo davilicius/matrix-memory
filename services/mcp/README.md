@@ -8,17 +8,28 @@ issuer's origin. `identity.mjs` maps a verified (issuer, subject, session,
 client) tuple to a preprovisioned internal owner and active application role.
 There is no automatic enrollment, email based mapping or client supplied owner.
 
-The files are **not yet an MCP server**. The existing Supabase Deno server and
-its database backend remain unchanged. The SQL migration creates only the
-private identity tables for a fresh, dedicated database; it does not contain
-the memory schema, queue, workers, provisioning path or deployment roles.
+The Node adapter now routes a verified request to a per-owner instance of the
+existing eight-tool backend over one bounded PostgreSQL pool. It keeps token
+verification and grant lookup separate from memory queries. The existing
+Supabase Deno entry point remains unchanged. The published SQL creates only
+private identity tables and an owner-restricting RLS migration to apply after
+a reviewed canonical baseline; it does not contain the baseline, queue,
+workers, provisioning path or deployment roles.
 Installers must grant `USAGE` on `matrix_auth` and `SELECT` on its three tables
 only to a dedicated authorization role. Its connection must not be shared with
 the memory runtime role. An IdP integration must keep session activity in sync
 with revocation; the verifier alone does not establish real time revocation.
 
-Run `node --test services/mcp/*.test.mjs` for synthetic token and mapping tests.
-No service or database is changed by these tests. A deployable candidate still
-requires a verified baseline, RLS and per request context for all eight tools,
-the worker and queue, OAuth routing, backup and restore, load and rollback
-evidence. Do not use this directory as a production configuration.
+Run `node --test services/mcp/*.test.mjs` on Node 24 for synthetic token,
+mapping, MCP and RLS tests. The database is PGlite in memory. The fixture
+backend intentionally implements reduced semantics: its eight-tool test
+proves verified owner routing, application grants and isolation of rows,
+relations, cache and history under concurrent requests; it does not certify
+the real SQL functions, hybrid retrieval, embeddings or supersession contract.
+PGlite serializes database work, so the test does not prove simultaneous
+PostgreSQL connections or pool reuse under load.
+No service or shared database is changed by these tests. A deployable
+candidate still requires a verified canonical baseline, scoped runtime roles,
+worker and queue, live OAuth routing and revocation, backup and restore, load
+and rollback evidence. Do not use this directory as a production configuration.
+See [recovery gate](../../docs/self-hosted-recovery-gate.md).
