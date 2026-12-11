@@ -46,3 +46,16 @@ test('rejects issuer discovery that moves JWKS to another origin', async () => {
   const bad = createOAuthVerifier({ issuer, audience, fetcher: async () => Response.json({ issuer, jwks_uri: 'https://other.example.test/keys' }) });
   assert.equal(await bad(token()), null);
 });
+
+test('supports a path scoped issuer and JWKs without an alg field', async () => {
+  const pathIssuer = issuer + '/realm';
+  const seen = [];
+  const verifier = createOAuthVerifier({ issuer: pathIssuer, audience, now: () => clock, fetcher: async url => {
+    seen.push(String(url));
+    return String(url).endsWith('/.well-known/openid-configuration')
+      ? Response.json({ issuer: pathIssuer, jwks_uri: issuer + '/realm/keys' })
+      : Response.json({ keys: [{ ...jwk, alg: undefined }] });
+  } });
+  assert.ok(await verifier(token({ iss: pathIssuer })));
+  assert.equal(seen[0], pathIssuer + '/.well-known/openid-configuration');
+});
