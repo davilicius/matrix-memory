@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/vector-082-comparison.yml
+      - tests/repository-mcp.test.mjs
 permissions:
   contents: read
 jobs:

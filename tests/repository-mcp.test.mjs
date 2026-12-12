@@ -141,6 +141,14 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     assert.equal(bSaved.isError, undefined, JSON.stringify(bSaved));
     assert.equal(aSaved.isError, undefined, JSON.stringify(aSaved));
     assert.notEqual(bSaved.structuredContent.memory_id, aSaved.structuredContent.memory_id);
+    const concurrentArgs = replacement('synthetic:a:concurrent', 'A concurrent retry');
+    const concurrent = await Promise.all(Array.from({ length: 3 }, () =>
+      call(handler, a, 'tools/call', { name: 'remember', arguments: concurrentArgs })));
+    assert.ok(concurrent.every(item => !item.body.result?.isError), JSON.stringify(concurrent));
+    assert.deepEqual(concurrent.map(item => item.body.result.structuredContent.status).sort(),
+      ['created', 'existing', 'existing']);
+    assert.equal(new Set(concurrent.map(item => item.body.result.structuredContent.memory_id)).size, 1);
+    assert.equal((await admin`select count(*)::int as n from public.memory_nodes where owner_id=${owners[0]}::uuid and event_key='synthetic:a:concurrent'`)[0].n, 1);
 
     const target = (await call(handler, a, 'tools/call', { name: 'fetch', arguments: { id: idA } })).body.result.structuredContent.memory;
     const supersedeArgs = { target_id: idA, expected_updated_at: target.updated_at, scope: 'full',
@@ -153,6 +161,11 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     assert.equal((await admin`select lifecycle_status from public.memory_nodes where id=${idA}::uuid`)[0].lifecycle_status, 'superseded');
     assert.equal((await admin`select count(*)::int as n from public.memory_edges where owner_id=${owners[0]}::uuid and target_node_id=${idA}::uuid and relation_type='supersedes'`)[0].n, 1);
     assert.equal((await admin`select count(*)::int as n from public.memory_versions where owner_id=${owners[0]}::uuid and memory_node_id=${idA}::uuid`)[0].n, 1);
+    const stale = (await call(handler, a, 'tools/call', { name: 'supersede', arguments: {
+      ...supersedeArgs, replacement: replacement('synthetic:a:stale', 'A stale correction'),
+    } })).body.result;
+    assert.equal(stale.isError, true);
+    assert.equal((await admin`select count(*)::int as n from public.memory_nodes where owner_id=${owners[0]}::uuid and event_key='synthetic:a:stale'`)[0].n, 0);
     assert.equal((await call(handler, b, 'tools/call', { name: 'supersede', arguments: {
       ...supersedeArgs, replacement: replacement('synthetic:b:supersede', 'B cross attempt'),
     } })).body.result.isError, true);
