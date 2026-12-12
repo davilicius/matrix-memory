@@ -37,7 +37,9 @@
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.body) }}",
-        "options": { "response": { "response": { "responseFormat": "json" } } }
+        "options": { "response": { "response": {
+          "responseFormat": "autodetect", "fullResponse": true, "neverError": true
+        } } }
       }
     },
     {
@@ -48,8 +50,8 @@
       "position": [480, 0],
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify($json) }}",
-        "options": { "responseHeaders": { "entries": [
+        "responseBody": "={{ JSON.stringify($json.statusCode === 200 ? $json.body : { error: 'Matrix authorization rejected' }) }}",
+        "options": { "responseCode": "={{ $json.statusCode }}", "responseHeaders": { "entries": [
           { "name": "X-Matrix-N8n-Executed", "value": "matrix-dev-signed-bridge" }
         ] } }
       }
