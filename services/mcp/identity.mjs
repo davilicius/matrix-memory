@@ -12,18 +12,25 @@ export function createIdentityGate(lookup) {
 }
 
 /** Call with one short-lived, bounded PostgreSQL pool. No pool per owner. */
-export function postgresIdentityLookup(sql) {
+export function postgresIdentityLookup(sql, assumeReaderRole = false) {
   return async ({ issuer, subject, clientId, sessionId }) => {
-    const rows = await sql`
-      select p.owner_id, g.role
-      from matrix_auth.principals p
-      join matrix_auth.sessions s on s.principal_id = p.id
-      join matrix_auth.grants g on g.owner_id = p.owner_id
-      where p.issuer = ${issuer} and p.subject = ${subject}
-        and p.active and s.session_id = ${sessionId} and s.active
-        and (s.expires_at is null or s.expires_at > now())
-        and g.client_id = ${clientId} and g.active
-      limit 1`;
-    return rows[0] ?? null;
+    const lookup = async query => {
+      const rows = await query`
+        select p.owner_id, g.role
+        from matrix_auth.principals p
+        join matrix_auth.sessions s on s.principal_id = p.id
+        join matrix_auth.grants g on g.owner_id = p.owner_id
+        where p.issuer = ${issuer} and p.subject = ${subject}
+          and p.active and s.session_id = ${sessionId} and s.active
+          and (s.expires_at is null or s.expires_at > now())
+          and g.client_id = ${clientId} and g.active
+        limit 1`;
+      return rows[0] ?? null;
+    };
+    if (!assumeReaderRole) return lookup(sql);
+    return sql.begin(async query => {
+      await query`set local role matrix_auth_reader`;
+      return lookup(query);
+    });
   };
 }

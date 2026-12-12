@@ -29,7 +29,10 @@ async function call(handler, bearer, method, params) {
     Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25',
   }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }));
-  return { status: response.status, body: await response.json() };
+  const text = await response.text();
+  let body;
+  try { body = JSON.parse(text); } catch { body = { plain: text }; }
+  return { status: response.status, body };
 }
 
 test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and two synthetic identities', { timeout: 30000 }, async () => {
@@ -38,9 +41,7 @@ test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and t
   const auth = postgres('postgres://matrix_dev_auth@localhost/matrix_dev', { ...options, max: 2 });
   const app = makeRepositoryProjectionFactory('postgres://matrix_dev_app@localhost/matrix_dev', options);
   try {
-    // Lab-only logins exist in the discarded container. Auth inherits only
-    // matrix_auth_reader, while memory queries assume matrix_app_runtime.
-    await admin`alter role matrix_dev_auth inherit`;
+    // Lab-only NOINHERIT logins assume their separate roles per transaction.
     for (const [index, owner] of owners.entries()) {
       const principal = (await admin`select id from matrix_auth.principals where owner_id=${owner}::uuid`)[0].id;
       await admin`insert into matrix_auth.sessions(principal_id,session_id,active)
@@ -54,7 +55,7 @@ test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and t
         : Response.json({ keys: [jwk] }),
     });
     const handler = createRepositoryProjectionHandler({ verifyToken,
-      lookupIdentity: postgresIdentityLookup(auth), backendFactory: app, resource, issuer, sink: () => {} });
+      lookupIdentity: postgresIdentityLookup(auth, true), backendFactory: app, resource, issuer, sink: () => {} });
     const a = token('a', 'session-0');
     const b = token('b', 'session-1');
 
