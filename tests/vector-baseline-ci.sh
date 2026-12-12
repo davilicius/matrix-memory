@@ -136,6 +136,7 @@ sleep 6
 python3 -B services/embeddings/worker.py --synthetic-dev --ci-container "$container" --max-jobs 2
 test "$(printf "select state,attempts from matrix_jobs.embedding_jobs where id=%s;" "$stale_lease" | sql)" = 'done|2'
 test "$(printf "select count(*) from public.memory_nodes where embedding_status='ready' and extensions.vector_dims(embedding)=384;" | sql)" = 3
+MATRIX4_SOCKET_DIR="$socket_dir" node --test tests/repository-mcp.test.mjs
 
 # New bounded-load/restart exercise: leave work pending after the first real
 # worker process exits, then start a second process against the same queue.
@@ -151,5 +152,4 @@ test "$(printf "select count(*) from public.memory_nodes where event_key like 'l
 test "$(printf "select count(*) from matrix_jobs.embedding_jobs where state='done' and attempts=1 and resource_id in (select id from public.memory_nodes where event_key like 'load-%%');" | sql)" = 24
 test "$(printf "select count(*) from (select resource_id from matrix_jobs.embedding_jobs where resource_id in (select id from public.memory_nodes where event_key like 'load-%%') group by resource_id having count(*)<>1) duplicates;" | sql)" = 0
 echo "synthetic worker process restart with 17 pending, 24/24 done once in ${load_elapsed}s (limit 180s) PASS"
-MATRIX4_SOCKET_DIR="$socket_dir" node --test tests/repository-mcp.test.mjs
 echo "exact-vector baseline and synthetic worker: PostgreSQL 16, pgvector $vector_version, vector(384), HNSW, lab roles, retry and lease recovery PASS; container discarded"
