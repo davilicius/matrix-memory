@@ -1,4 +1,4 @@
-name: Matrix pinned public model DEV
+name: Matrix pinned model worker MCP DEV
 on:
   pull_request:
   workflow_dispatch:
@@ -14,5 +14,5 @@ jobs:
           persist-credentials: false
       - name: Install locked runtime only in disposable runner
         run: npm ci --no-audit --no-fund
-      - name: Verify public model pins and exercise Spanish synthetic recall
+      - name: Verify model pins and exercise worker queue MCP Spanish recall
         run: bash tests/gte-small-dev-ci.sh

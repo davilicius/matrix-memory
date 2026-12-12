@@ -10,6 +10,7 @@ chmod 0777 "$socket_dir"
 cleanup() { docker stop "$container" >/dev/null 2>&1 || true; rm -rf -- "$socket_dir" "$model_dir"; }
 trap cleanup EXIT
 export MATRIX4_SOCKET_DIR="$socket_dir" MATRIX4_MODEL_DIR="$model_dir"
+export MATRIX4_CONTAINER="$container"
 python3 -B tests/fetch-gte-small-dev.py
 docker run --detach --rm --network none --name "$container" \
   --memory 1g --cpus 2 --pids-limit 256 \
@@ -38,15 +39,24 @@ for file in \
   0006_portable_rpcs.sql 0007_portable_recall.sql; do
   as_owner "profiles/self-hosted/migrations/$file"
 done
+as_owner profiles/self-hosted/migrations/0008_pinned_dev_embedding.sql
 cat <<'SQL' | sql
 create role matrix_dev_app login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+create role matrix_dev_auth login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+create role matrix_dev_worker login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 grant matrix_app_runtime to matrix_dev_app;
-grant connect on database matrix_dev to matrix_dev_app;
+grant matrix_auth_reader to matrix_dev_auth;
+grant matrix_embedding_worker to matrix_dev_worker;
+grant connect on database matrix_dev to matrix_dev_app,matrix_dev_auth,matrix_dev_worker;
 insert into matrix_auth.principals(issuer,subject,owner_id,active) values
  ('https://synthetic.invalid','a','11111111-1111-4111-8111-111111111111',true),
  ('https://synthetic.invalid','b','22222222-2222-4222-8222-222222222222',true);
+insert into matrix_auth.sessions(principal_id,session_id,active)
+ select id,'gte-'||subject,true from matrix_auth.principals;
+insert into matrix_auth.grants(owner_id,client_id,role,active)
+ select owner_id,'gte-dev','manager',true from matrix_auth.principals;
 SQL
 test "$(printf "select extversion from pg_extension where extname='vector';" | sql)" = '0.8.7'
 test "$(printf "select rolcanlogin from pg_roles where rolname='matrix_owner';" | sql)" = f
-node --test tests/gte-small-dev.test.mjs
-echo 'pinned ONNX Spanish synthetic hybrid and A/B RLS PASS; disposable container removed'
+node --test tests/gte-small-worker-mcp.test.mjs
+echo 'pinned ONNX worker/MCP/queue Spanish DEV integration PASS; disposable container removed'

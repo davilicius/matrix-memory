@@ -5,8 +5,10 @@ import { createSelfHostedHandler } from './runtime.mjs';
 // with explicit degradation; this does not assert hybrid/model equivalence.
 export const repositoryProjectionOperations = Object.freeze(['status', 'list_recent', 'fetch', 'related', 'remember', 'supersede', 'search', 'resolve_current']);
 
-export function makeRepositoryProjectionFactory(databaseUrl, connectionOptions = {}) {
-  const factory = makeBackendFactory(databaseUrl, 4, 'matrix_app_runtime', 'repository_projection', connectionOptions);
+export function makeRepositoryProjectionFactory(databaseUrl, connectionOptions = {}, { pinnedDevModel = false } = {}) {
+  if (pinnedDevModel && process.env.GITHUB_ACTIONS !== 'true') throw new Error('pinned DEV projection requires disposable CI');
+  const profile = pinnedDevModel ? 'repository_pinned_dev' : 'repository_projection';
+  const factory = makeBackendFactory(databaseUrl, 4, 'matrix_app_runtime', profile, connectionOptions);
   return {
     forOwner(ownerId) {
       const backend = factory.forOwner(ownerId);
@@ -17,5 +19,7 @@ export function makeRepositoryProjectionFactory(databaseUrl, connectionOptions =
 }
 
 export function createRepositoryProjectionHandler(options) {
-  return createSelfHostedHandler({ ...options, enabledOperations: repositoryProjectionOperations, profile: 'repository_projection' });
+  if (options.pinnedDevModel && process.env.GITHUB_ACTIONS !== 'true') throw new Error('pinned DEV handler requires disposable CI');
+  return createSelfHostedHandler({ ...options, enabledOperations: repositoryProjectionOperations,
+    profile: options.pinnedDevModel ? 'repository_pinned_dev' : 'repository_projection' });
 }

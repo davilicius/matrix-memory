@@ -43,6 +43,21 @@ paraphrase quality is measured as a limitation, not assumed. This job does not
 prove parity with the hosted `Supabase.ai.Session('gte-small')` runtime or
 replace the disabled synthetic Python worker.
 
+The follow-up focal profile `repository_pinned_dev` is **off by default** and
+requires the disposable CI guard. Only its synthetic CI script applies
+`0008_pinned_dev_embedding.sql`; the normal reconstruction remains at `0007`.
+`remember` enqueues memory input; `search` enqueues a query input per owner;
+the Python worker verifies all six file pins and calls a local Node ONNX
+subprocess with network model loading disabled. SQL completion writes vectors
+only while owner, input hash and lease token match. A changed input leaves an
+old job stale, and a query or memory awaiting the queue yields an explicit
+Spanish FTS fallback. The test exercises the MCP handler with synthetic
+identities and actual PostgreSQL RLS. Its token verifier is a fixture, so this
+does not add evidence for a real IdP. It does not insert test vectors directly.
+Memory and query vectors are marked with the same full model revision; the
+handler refuses hybrid results if any active memory has a missing/different
+generation. The narrow DEV query cache is not a production reindex manager.
+
 If hosted output references remain unavailable, request a **separate approved
 embedding space**, not an in-place mixed vector index: pin model/runtime and
 input recipe; generate all authorized memory and query-cache embeddings in
