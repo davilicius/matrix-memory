@@ -137,6 +137,7 @@ python3 -B services/embeddings/worker.py --synthetic-dev --ci-container "$contai
 test "$(printf "select state,attempts from matrix_jobs.embedding_jobs where id=%s;" "$stale_lease" | sql)" = 'done|2'
 test "$(printf "select count(*) from public.memory_nodes where embedding_status='ready' and extensions.vector_dims(embedding)=384;" | sql)" = 3
 MATRIX4_SOCKET_DIR="$socket_dir" node --test tests/repository-mcp.test.mjs
+MATRIX4_SOCKET_DIR="$socket_dir" node --test tests/combined-dev-startup.test.mjs
 
 # New bounded-load/restart exercise: leave work pending after the first real
 # worker process exits, then start a second process against the same queue.

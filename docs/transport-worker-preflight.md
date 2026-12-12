@@ -66,3 +66,54 @@ worker retries and ranking on synthetic and specifically authorized samples,
 then use a reviewed atomic switch with a return plan. This cannot run against
 the source or with real data under MATRIX-4. The lexical DEV fallback and
 synthetic worker do not establish semantic or hybrid equivalence.
+
+## Final combined checkout preflight (#10249)
+
+The clean GitHub Actions checkout runs `npm ci` and
+`tests/vector-baseline-ci.sh` against a fresh, networkless PostgreSQL 16
+container with pgvector fixed by digest (0.8.7 default; 0.8.2 comparison).
+The new **single focused** `tests/combined-dev-startup.test.mjs` starts a
+synthetic HTTPS issuer and TLS edge on private Unix sockets, then calls the
+Node MCP repository projection against that PostgreSQL database. It uses
+separate `matrix_dev_auth` and `matrix_dev_app` LOGIN roles; the auth login
+assumes `matrix_auth_reader` and the app backend assumes
+`matrix_app_runtime` per transaction. `matrix_owner` remains NOLOGIN.
+The two synthetic identities each call `remember` and `fetch` through the
+same TLS edge, fail to fetch the other's memory, then a database session
+revocation blocks A while B remains able to fetch its own row. This test
+crosses the transport/database boundary; it does not retest the eight-tool
+matrix or worker load. It still uses a lab TLS wrapper rather than the
+installed `server.mjs` process and a synthetic issuer rather than a real IdP.
+
+Sanitized configuration values for the runner are:
+
+| Item | Lab value / source |
+|---|---|
+| Issuer | `https://synthetic.invalid`, served by a temporary Unix socket |
+| MCP resource | `https://matrix.example.test/mcp`, temporary TLS socket |
+| PostgreSQL | `matrix_dev` on the container's private Unix socket; TCP disabled |
+| Auth/app logins | `matrix_dev_auth` / `matrix_dev_app`, created only in container |
+| TLS material | New test CA/leaf, temporary files removed on exit |
+| Accounts | `a` and `b` mapped to fixed synthetic owner UUIDs |
+
+The runner stops and removes the container and socket directory on exit;
+the test closes its servers/pools and deletes its TLS files. The prior
+artifact `8b07e22` remains the lab return target from the preceding
+preflight. On VM103 a later, separately authorized synthetic validation
+would need an explicitly isolated Matrix process/socket, reviewed TLS
+termination and IdP/CA configuration, checks against the dedicated Matrix
+database and roles, health/auth/RLS evidence, and a return to the pinned
+prior artifact without changing n8n or unrelated services. No such VM
+validation, route, account enrollment or approval occurred here.
+
+| Final area | State |
+|---|---|
+| Synthetic TLS/OAuth → Node MCP → PostgreSQL roles/RLS, A/B and revocation | Verified only in disposable CI |
+| Previous artifact startup and bounded worker restart | Verified only in disposable CI |
+| Installed TLS/IdP, VM103 service and route | Not checked |
+| Hosted embedding and hybrid ranking equivalence | Not checked; pinned model/runtime and reference outputs absent |
+| Real data recovery, pilot and cutover | Not checked; separate gate |
+
+If embedding parity remains unavailable, the separately reviewed path is
+the new isolated embedding space and reindex described above, with no
+operation on the source under MATRIX-4.
