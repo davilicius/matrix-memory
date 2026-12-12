@@ -164,6 +164,15 @@ def main():
         with ThreadPoolExecutor(max_workers=2) as pool:
             races = list(pool.map(racing_claim, range(2)))
         assert len(races) == len(set(races)) == 2, races
+        psql(f"update matrix_jobs.embedding_jobs set available_at=now()-interval '1 minute' where id={job_id};")
+        again = psql('set role matrix_embedding_worker; select id,lease_token '
+                     'from matrix_jobs.claim_one(5);')[0].split('|')
+        assert again[0] == job_id, again
+        assert psql(f"set role matrix_embedding_worker; select matrix_jobs.finish({job_id},'{again[1]}',true);")[0] == 't'
+        psql(f"set role matrix_app_runtime; begin; set local matrix.owner='{A}'; "
+             f"update public.memory_nodes set content='changed' where id='{node_a}'; "
+             f"update public.memory_nodes set content='synthetic' where id='{node_a}'; commit;")
+        assert psql(f"select state,attempts from matrix_jobs.embedding_jobs where id={job_id};")[0] == 'queued|0'
         report = {'postgres': '16', 'transport': 'private Unix socket; TCP disabled',
                   'baseline': 'repository table projection',
                   'vector': 'pgvector' if vector_available else 'real[] test projection; vector/HNSW unverified',
@@ -171,7 +180,7 @@ def main():
                   'runtime_auth_worker_separated': True, 'owners': 2,
                   'same_event_key_separate_owners': True, 'cross_owner_insert': 'denied',
                   'cross_owner_edge': 'denied', 'worker_column_scope': 'enforced',
-                  'queue': 'memory/query enqueue, claim, retry, token fence and concurrent distinct claims verified',
+                  'queue': 'memory/query enqueue, claim, retry, token fence, distinct concurrent claims and hash-return requeue verified',
                   'no_context_rows': 0}
     finally:
         stopped = not started or subprocess.run(postgres(BIN / 'pg_ctl', '-D', data, '-m', 'fast', '-w', 'stop'),

@@ -53,7 +53,10 @@ begin
       or new.embedding_input_hash is distinct from old.embedding_input_hash) then
     insert into matrix_jobs.embedding_jobs(kind,owner_id,resource_id,input_hash)
       values('memory',new.owner_id,new.id,new.embedding_input_hash)
-      on conflict (kind,owner_id,resource_id,input_hash) do nothing;
+      on conflict (kind,owner_id,resource_id,input_hash) do update
+      set state='queued',attempts=0,available_at=now(),lease_until=null,
+          lease_token=null,updated_at=now()
+      where matrix_jobs.embedding_jobs.state in ('done','dead');
   end if;
   return new;
 end $$;
@@ -64,10 +67,14 @@ create function matrix_jobs.enqueue_query()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if new.status = 'queued' and (tg_op = 'INSERT'
-      or new.query_hash is distinct from old.query_hash) then
+      or new.query_hash is distinct from old.query_hash
+      or old.status is distinct from 'queued') then
     insert into matrix_jobs.embedding_jobs(kind,owner_id,resource_id,input_hash)
       values('query',new.owner_id,new.id,new.query_hash)
-      on conflict (kind,owner_id,resource_id,input_hash) do nothing;
+      on conflict (kind,owner_id,resource_id,input_hash) do update
+      set state='queued',attempts=0,available_at=now(),lease_until=null,
+          lease_token=null,updated_at=now()
+      where matrix_jobs.embedding_jobs.state in ('done','dead');
   end if;
   return new;
 end $$;
