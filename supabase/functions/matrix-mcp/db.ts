@@ -5,13 +5,23 @@ import { addSpelling } from './spelling.ts';
 import { loadSpelling } from './spelling-db.ts';
 import { topicScopes, selectRecentTopics, resolveWithRecent } from './current-topic.ts';
 
-export function makeBackend(databaseUrl:string, ownerId:string):Backend {
+export function makeBackendFactory(databaseUrl:string,maxConnections=4,databaseRole:'authenticated'|'matrix_app_runtime'='authenticated',schemaProfile:'canonical'|'repository_projection'='canonical',connectionOptions:any={}) {
+  const sharedSql=postgres(databaseUrl,{...connectionOptions,prepare:false,max:maxConnections,idle_timeout:10,connect_timeout:10,max_lifetime:60});
+  return {forOwner:(ownerId:string)=>makeBackend(databaseUrl,ownerId,sharedSql,databaseRole,schemaProfile),close:()=>sharedSql.end()};
+}
+
+export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:ReturnType<typeof postgres>,databaseRole:'authenticated'|'matrix_app_runtime'='authenticated',schemaProfile:'canonical'|'repository_projection'='canonical'):Backend {
   const OWNER = ownerId;
-  const sql=postgres(databaseUrl,{prepare:false,max:1,idle_timeout:10,connect_timeout:10,max_lifetime:60});
+  const sql=sharedSql??postgres(databaseUrl,{prepare:false,max:1,idle_timeout:10,connect_timeout:10,max_lifetime:60});
   async function tx(fn:(q:any)=>Promise<any>) {
     return await sql.begin(async(q:any)=>{
-      await q`set local role authenticated`;
-      await q`select set_config('request.jwt.claim.sub',${OWNER},true),set_config('request.jwt.claims',${JSON.stringify({sub:OWNER,role:'authenticated'})},true),set_config('statement_timeout','12000',true),set_config('lock_timeout','3000',true)`;
+      if(databaseRole==='matrix_app_runtime'){
+        await q`set local role matrix_app_runtime`;
+        await q`select set_config('matrix.owner',${OWNER},true),set_config('statement_timeout','12000',true),set_config('lock_timeout','3000',true)`;
+      }else{
+        await q`set local role authenticated`;
+        await q`select set_config('matrix.owner',${OWNER},true),set_config('request.jwt.claim.sub',${OWNER},true),set_config('request.jwt.claims',${JSON.stringify({sub:OWNER,role:'authenticated'})},true),set_config('statement_timeout','12000',true),set_config('lock_timeout','3000',true)`;
+      }
       return await fn(q);
     });
   }
@@ -64,13 +74,21 @@ export function makeBackend(databaseUrl:string, ownerId:string):Backend {
           }
           return {status:items.length?'supplemented':'no_match_in_recent_pool',items,topics:scopes.map(s=>({term:s.term,basis:s.basis})),pool_scanned:Math.min(rows.length,200),pool_truncated:rows.length>200,catalog_truncated:entities.length>500,coverage:'bounded_recent_topic_evidence_not_latest_state_guarantee'};
         }),enrich);
-      return {...currentContext(baseline),spelling_candidates:baseline.spelling_candidates,spelling_successor_candidates:baseline.spelling_successor_candidates,spelling_context:baseline.spelling_context,recent_topic_candidates:recent.items,
+      return {...currentContext(baseline),...(schemaProfile==='repository_projection'?{semantic_equivalence:'unverified',degradation:'lexical_dev_only'}:{}),spelling_candidates:baseline.spelling_candidates,spelling_successor_candidates:baseline.spelling_successor_candidates,spelling_context:baseline.spelling_context,recent_topic_candidates:recent.items,
         recent_successor_candidates:recent.successor_candidates||[],
         recent_context:{...recent,items:undefined,successor_candidates:undefined},
         notice:'Candidatos y evidencia reciente del tema; revisar fuentes, fechas, sustituciones y contradicciones. La fecha de guardado no acredita vigencia y la búsqueda no es exhaustiva.'};
     },
     async search(args){
       const payload={...args,owner_id:OWNER,channel:'matrix-mcp'};
+      if(schemaProfile==='repository_projection'){
+        // DEV lexical path: the hosted semantic RPC also enqueues into a
+        // private pgmq pipeline absent from this projection. Do not poll it or
+        // treat deterministic worker vectors as model-equivalent embeddings.
+        const r=await tx(async q=>(await q`select public.matrix_recall(${q.json({...payload,channel:'matrix-mcp-dev-lexical'})}::jsonb) as result`)[0].result);
+        return await finishSearch({...r,mode:'text_fallback',semantic_equivalence:'unverified',
+          notice:'Perfil DEV léxico: FTS español y evidencia ortográfica acotada; sin búsqueda semántica ni híbrida equivalente.'},args);
+      }
       for(let attempt=0;attempt<4;attempt++){
         const r=await tx(async q=>(await q`select public.matrix_semantic_recall(${q.json(payload)}::jsonb) as result`)[0].result);
         if(r.status==='ready')return await finishSearch({...r.result,mode:'hybrid'},args);
@@ -123,9 +141,9 @@ export function makeBackend(databaseUrl:string, ownerId:string):Backend {
       return {...result,quality_warnings:qualityWarnings(args)};
     });},
     async status(){return await tx(async q=>{
-      const info=(await q`select public.matrix_schema_info() as contract`)[0].contract;
+      const info=schemaProfile==='canonical'?(await q`select public.matrix_schema_info() as contract`)[0].contract:{schema_version:null};
       const stats=(await q`select count(*)::int as memories,count(*) filter(where lifecycle_status='active')::int as active,count(*) filter(where embedding is not null)::int as indexed,max(created_at) as last_saved_at from public.memory_nodes where owner_id=${OWNER}::uuid`)[0];
-      return {status:'ok',server_version:VERSION,schema_version:info.schema_version,identity:'Matrix owner',permissions:['resolve_current','search','fetch','related','list_recent','remember','supersede','status'],...stats};
+      return {status:'ok',server_version:VERSION,schema_version:info.schema_version,identity:'Matrix owner',...(schemaProfile==='repository_projection'?{profile:'repository_projection',canonical_contract:'unverified'}:{}),permissions:['resolve_current','search','fetch','related','list_recent','remember','supersede','status'],...stats};
     });}
   };
 }

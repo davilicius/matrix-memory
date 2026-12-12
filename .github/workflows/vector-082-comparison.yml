@@ -1,0 +1,23 @@
+name: Matrix disposable pgvector 0.8.2 comparison
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/vector-082-comparison.yml
+      - tests/repository-mcp.test.mjs
+permissions:
+  contents: read
+jobs:
+  vector-comparison:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install pinned test dependencies in disposable runner
+        run: npm ci --no-audit --no-fund
+      - name: PostgreSQL 16 and pgvector 0.8.2 disposable comparison
+        env:
+          MATRIX4_VECTOR_VARIANT: '082'
+        run: bash tests/vector-baseline-ci.sh

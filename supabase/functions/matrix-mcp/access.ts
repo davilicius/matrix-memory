@@ -3,7 +3,8 @@ import { operations } from './telemetry.ts';
 export type OAuthIdentity = {clientId:string; sessionId:string};
 export const appRoles = ['reader','writer','manager'] as const;
 export type AppRole = typeof appRoles[number];
-export type AppAuthorizer = (identity:OAuthIdentity)=>Promise<AppRole|null>;
+export type AppAuthorization = AppRole | {role:AppRole; ownerId:string};
+export type AppAuthorizer = (identity:OAuthIdentity)=>Promise<AppAuthorization|null>;
 export function permittedOperations(role:AppRole):string[] {
   return operations.filter(name=>name==='supersede'?role==='manager':name==='remember'?role!=='reader':true);
 }
