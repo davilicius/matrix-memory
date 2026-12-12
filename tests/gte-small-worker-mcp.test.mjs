@@ -182,6 +182,86 @@ test('pinned DEV Python worker is exclusive vector source for MCP hybrid A/B', {
     assert.equal(completed.copies, 1);
     assert.equal(completed.attempts, 2);
     assert.equal(completed.done, true);
+
+    // The nominal handler path, not a direct SQL/vector fixture, must also
+    // carry semantic candidates into resolve_current. Contradictions are
+    // evidence requiring review, never a confirmed current decision.
+    const decision = (key, title, content, project, relations = []) => ({
+      ...remember(key, title, content), memory_type: 'decision',
+      entities: [{ kind: 'project', name: project }], relations,
+      occurred_at: '2026-01-05T12:00:00Z',
+    });
+    const auroraAllow = await call('a', 'remember', decision('gte-aurora-allow',
+      'Proyecto Aurora permite detener el servicio de ensayo',
+      'La regla de Proyecto Aurora permite detener el servicio de ensayo tras una revisión.',
+      'Proyecto Aurora'));
+    const auroraDeny = await call('a', 'remember', decision('gte-aurora-deny',
+      'Proyecto Aurora prohíbe detener el servicio de ensayo',
+      'La regla opuesta de Proyecto Aurora no permite detener el servicio de ensayo.',
+      'Proyecto Aurora', [{ target_node_id: auroraAllow.memory_id, type: 'contradicts' }]));
+    const faro = await call('a', 'remember', decision('gte-faro',
+      'Proyecto Faro revisa la puerta de acceso',
+      'El plan del Proyecto Faro deja la puerta de acceso cerrada.', 'Proyecto Faro'));
+    const faroAzul = await call('a', 'remember', decision('gte-faro-azul',
+      'Proyecto Faro Azul revisa la puerta de acceso',
+      'El plan del Proyecto Faro Azul mantiene la puerta de acceso abierta.', 'Proyecto Faro Azul'));
+    const rioOld = await call('a', 'remember', decision('gte-rio-old',
+      'Proyecto Río despliega el lunes',
+      'La decisión anterior de Proyecto Río programó el despliegue para el lunes.', 'Proyecto Río'));
+    const fetchedOld = await call('a', 'fetch', { id: rioOld.memory_id });
+    const rioNew = await call('a', 'supersede', { target_id: rioOld.memory_id,
+      expected_updated_at: new Date(fetchedOld.memory.updated_at).toISOString(),
+      scope: 'full', reason: 'Se revisó la fecha de despliegue en la prueba sintética.',
+      replacement: decision('gte-rio-new', 'Proyecto Río despliega el jueves',
+        'La decisión vigente de Proyecto Río programó el despliegue para el jueves.', 'Proyecto Río') });
+    for (const item of [auroraAllow, auroraDeny, faro, faroAzul, rioOld, rioNew])
+      assert.ok(item.memory_id, JSON.stringify(item));
+    const corpus = JSON.parse(readFileSync(new URL('./matrix4-spanish-decision-dev.json', import.meta.url), 'utf8'));
+    const named = new Map([...labels, [auroraAllow.memory_id, 'aurora_allow'],
+      [auroraDeny.memory_id, 'aurora_deny'], [faro.memory_id, 'faro'],
+      [faroAzul.memory_id, 'faro_azul'], [rioOld.memory_id, 'rio_old'],
+      [rioNew.memory_id, 'rio_new'], [delayed.memory_id, 'pending_note']]);
+    const focal = [];
+    for (const item of corpus.cases) {
+      const lexical = await callWith(lexicalHandler, 'a', 'search',
+        { query: item.query, limit: 3, hops: 0 });
+      const queued = await call('a', 'search', { query: item.query, limit: 3, hops: 0 });
+      assert.ok(['hybrid_dev_pinned', 'text_fallback'].includes(queued.mode));
+      focal.push({ case: item.id, relevant_top3: item.relevant_top3,
+        lexical: lexical.hits.map(hit => named.get(hit.id) ?? 'unknown') });
+    }
+    const drained = JSON.parse(execFileSync('python3', ['-B', 'services/embeddings/worker.py',
+      '--gte-small-dev', '--ci-container', container, '--max-jobs', '20'],
+    { encoding: 'utf8', timeout: 90000 }).trim().split('\n').at(-1));
+    assert.equal(drained.counts.retry, 0);
+    for (const [index, item] of corpus.cases.entries()) {
+      const hybrid = await call('a', 'search', { query: item.query, limit: 3, hops: 0 });
+      assert.equal(hybrid.mode, 'hybrid_dev_pinned');
+      focal[index].hybrid = hybrid.hits.map(hit => named.get(hit.id) ?? 'unknown');
+      focal[index].top3_relevant = item.relevant_top3.some(label => focal[index].hybrid.includes(label));
+    }
+    const opposed = await call('a', 'resolve_current',
+      { query: corpus.cases.find(item => item.id === 'opposed_rules').query,
+        topic: 'Proyecto Aurora', limit: 15 });
+    assert.equal(opposed.mode, 'hybrid_dev_pinned');
+    assert.equal(opposed.retrieval_coverage, 'complete');
+    assert.ok(opposed.conflicts.some(row => row.id === auroraAllow.memory_id));
+    assert.ok(opposed.conflicts.some(row => row.id === auroraDeny.memory_id));
+    assert.ok(opposed.needs_review.some(row => row.id === auroraAllow.memory_id));
+    assert.ok(opposed.needs_review.some(row => row.id === auroraDeny.memory_id));
+    assert.ok(!opposed.current_candidates.some(row =>
+      [auroraAllow.memory_id, auroraDeny.memory_id].includes(row.id)));
+    const current = await call('a', 'resolve_current',
+      { query: corpus.cases.find(item => item.id === 'current_decision').query,
+        topic: 'Proyecto Río', limit: 15 });
+    assert.equal(current.mode, 'hybrid_dev_pinned');
+    assert.ok(current.current_candidates.some(row => row.id === rioNew.memory_id));
+    assert.ok(!current.current_candidates.some(row => row.id === rioOld.memory_id));
+    const bAfter = await call('b', 'search', { query, limit: 3, hops: 0 });
+    assert.deepEqual(bAfter.hits.map(hit => hit.id), [bCar.memory_id]);
+    console.log('SPANISH_DECISION_DEV ' + JSON.stringify({ focal,
+      opposed_review_only: true, current_replacement: 'rio_new',
+      b_isolated: true, directFixtureVectors: 0 }));
     console.log(JSON.stringify({ profile: 'repository_pinned_dev', model: pinned,
       fallbackBeforeWorker: true, partialWhileDelayed: partialA.coverage,
       fullAfterRetry: recoveredA.coverage, bCoverage: unaffectedB.coverage,

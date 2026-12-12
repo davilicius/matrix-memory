@@ -1,0 +1,10 @@
+{
+  "fixture_version": 1,
+  "notes": "Fictional, fixed before the focal run. Recall relevance is separate from whether a decision can be confirmed.",
+  "cases": [
+    { "id": "paraphrase", "query": "automóvil descompuesto", "relevant_top3": ["car"], "confirmable": true },
+    { "id": "opposed_rules", "query": "¿Se puede detener el servicio de ensayo de Proyecto Aurora?", "relevant_top3": ["aurora_allow", "aurora_deny"], "confirmable": false },
+    { "id": "similar_entity", "query": "¿Qué indica el plan de Proyecto Faro Azul sobre la puerta de acceso?", "relevant_top3": ["faro_azul"], "confirmable": true },
+    { "id": "current_decision", "query": "¿Cuál es la decisión vigente de despliegue en Proyecto Río?", "relevant_top3": ["rio_new"], "confirmable": true }
+  ]
+}

@@ -40,9 +40,15 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
         coalesce((select jsonb_agg(jsonb_build_object('id',e.source_node_id,'scope',coalesce(e.metadata->>'supersession_scope','unreviewed'),'scope_description',e.metadata->>'scope')) from public.memory_edges e where e.owner_id=${OWNER}::uuid and e.target_node_id=n.id and e.relation_type='supersedes' and (e.valid_from is null or e.valid_from<=now()) and (e.valid_to is null or e.valid_to>now())),'[]'::jsonb) replacements,
         coalesce((select jsonb_agg(case when e.source_node_id=n.id then e.target_node_id else e.source_node_id end) from public.memory_edges e where e.owner_id=${OWNER}::uuid and (e.target_node_id=n.id or e.source_node_id=n.id) and e.relation_type='contradicts' and (e.valid_from is null or e.valid_from<=now()) and (e.valid_to is null or e.valid_to>now())),'[]'::jsonb) contradictions
         from public.memory_nodes n where n.owner_id=${OWNER}::uuid and n.id in (select id from chain) order by n.created_at desc,n.id limit 201`;
-      const byId=new Map(rows.slice(0,200).map((r:any)=>[r.id,annotateMemory(r)]));
+      const markDevConflict=(row:any)=>{
+        const annotated=annotateMemory(row);
+        return schemaProfile==='repository_pinned_dev' && annotated.currentness==='active_candidate'
+          && annotated.contradictions?.length
+          ? {...annotated,currentness:'conflicted_candidate'} : annotated;
+      };
+      const byId=new Map(rows.slice(0,200).map((r:any)=>[r.id,markDevConflict(r)]));
       const attach=(h:any)=>({...h,...(byId.get(h.id||h.node_id)||{currentness:'unknown'}),content:undefined});
-      return {...result,hits:(result.hits||[]).map(attach),associations:(result.associations||[]).map(attach),successor_candidates:rows.slice(0,200).filter((r:any)=>!seed.includes(r.id)).map((r:any)=>annotateMemory(r)),temporal_truncated:rows.length>200,temporal_depth_limit:8};
+      return {...result,hits:(result.hits||[]).map(attach),associations:(result.associations||[]).map(attach),successor_candidates:rows.slice(0,200).filter((r:any)=>!seed.includes(r.id)).map(markDevConflict),temporal_truncated:rows.length>200,temporal_depth_limit:8};
     });
   }
   async function finishSearch(result:any,args:any){
