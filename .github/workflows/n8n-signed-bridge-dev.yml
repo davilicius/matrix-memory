@@ -7,6 +7,7 @@ on:
       - tests/n8n-signed-bridge-dev.test.mjs
       - tests/fixtures/n8n-matrix-bridge.json
       - tests/fixtures/n8n-matrix-client.mjs
+      - tests/fixtures/n8n-matrix-activate.mjs
       - tests/fixtures/n8n-matrix-proxy.mjs
       - services/mcp/bridge-proof.mjs
       - services/mcp/bridge-proof.test.mjs

@@ -63,6 +63,7 @@ docker run --detach --rm --network none --name "$n8n" \
   --mount "type=bind,source=$PWD/tests/fixtures/n8n-matrix-bridge.json,target=/tmp/matrix-workflow.json,readonly" \
   --mount "type=bind,source=$PWD/tests/fixtures/n8n-matrix-proxy.mjs,target=/tmp/matrix-proxy.mjs,readonly" \
   --mount "type=bind,source=$PWD/tests/fixtures/n8n-matrix-client.mjs,target=/tmp/matrix-client.mjs,readonly" \
+  --mount "type=bind,source=$PWD/tests/fixtures/n8n-matrix-activate.mjs,target=/tmp/matrix-activate.mjs,readonly" \
   -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
   -e N8N_TEMPLATES_ENABLED=false -e N8N_METRICS=false "$n8n_image" >/dev/null
 test "$(docker exec "$n8n" n8n --version)" = 2.29.10
@@ -72,12 +73,7 @@ for _ in $(seq 1 45); do
 done
 stage=n8n_import_publish
 docker exec "$n8n" n8n import:workflow --input=/tmp/matrix-workflow.json >"$RUNNER_TEMP/n8n-bridge-import.log" 2>&1
-docker exec "$n8n" n8n publish:workflow --id=matrix-dev-signed-bridge >"$RUNNER_TEMP/n8n-bridge-publish.log" 2>&1
-docker restart "$n8n" >/dev/null
-for _ in $(seq 1 45); do
-  if docker exec "$n8n" node -e "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then break; fi
-  sleep 2
-done
+docker exec "$n8n" node /tmp/matrix-activate.mjs
 stage=private_boundary
 test "$(docker inspect "$n8n" --format '{{.HostConfig.NetworkMode}}')" = none
 test "$(docker inspect "$pg" --format '{{.HostConfig.NetworkMode}}')" = none
