@@ -29,7 +29,7 @@ function issue(subject, session = 'session-1') {
 
 function request(socketPath, host, ca, path, method = 'GET', body, token) {
   return new Promise((resolve, reject) => {
-    const client = https.request({ socketPath, host, servername: host, path, method, ca, rejectUnauthorized: true,
+    const client = https.request({ socketPath, host, servername: host, path, method, ca, rejectUnauthorized: true, agent: false,
       headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-11-25' } : {}) },
     }, response => {
       const chunks = [];
@@ -75,6 +75,7 @@ test('private HTTPS, synthetic CA/OAuth, health, reconnect and revocation', { ti
   });
   const active = new Set(['a:session-1', 'b:session-1']);
   let mcp;
+  let tlsConnections = 0;
   try {
     await listen(id, idSocket);
     assert.equal(id.address(), idSocket);
@@ -100,6 +101,7 @@ test('private HTTPS, synthetic CA/OAuth, health, reconnect and revocation', { ti
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     });
+    mcp.on('secureConnection', () => { tlsConnections++; });
     await listen(mcp, mcpSocket);
     assert.equal(mcp.address(), mcpSocket);
     assert.deepEqual(await request(mcpSocket, 'matrix.example.test', ca, '/healthz'), { status: 200, body: 'ok', authorized: true });
@@ -112,7 +114,9 @@ test('private HTTPS, synthetic CA/OAuth, health, reconnect and revocation', { ti
       assert.equal(JSON.parse(first.body).result.structuredContent.owner, owners.get(subject));
     }
     // A new TLS request and fresh bearer after the first connection closes.
+    const beforeReconnect = tlsConnections;
     assert.equal((await call('a')).status, 200);
+    assert.equal(tlsConnections, beforeReconnect + 1);
     active.delete('a:session-1');
     assert.equal((await call('a')).status, 403);
     assert.equal((await call('b')).status, 200);
