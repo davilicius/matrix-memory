@@ -1,7 +1,7 @@
 // Disposable executable DEV candidate. The installed server.mjs is unchanged.
 import { createServer } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { readFileSync } from 'node:fs';
+import { chmodSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -87,7 +87,12 @@ const server = createServer(async (incoming, outgoing) => {
   }
 });
 server.on('error', () => { process.exitCode = 1; });
-server.listen(socket, () => process.stdout.write('READY\n'));
+server.listen(socket, () => {
+  // The disposable n8n container runs as uid 1000 and reaches only this
+  // runner-private bind-mounted socket. No host TCP listener is created.
+  if (verifyBridge) chmodSync(socket, 0o666);
+  process.stdout.write('READY\n');
+});
 async function shutdown() {
   server.closeAllConnections();
   await new Promise(done => server.close(done));
