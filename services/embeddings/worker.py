@@ -92,7 +92,7 @@ def pinned_vector(value: str) -> str:
     return json.dumps(values, separators=(',', ':'))
 
 
-def process_one(db, lease_seconds, mode):
+def process_one(db, lease_seconds, mode, fail_once=False):
     job = db.claim(lease_seconds)
     if job is None:
         return 'empty'
@@ -100,6 +100,8 @@ def process_one(db, lease_seconds, mode):
         row = db.current(job)
         if row is None or row['current_hash'] != job['input_hash']:
             return 'stale' if db.finish(job, True) else 'lost'
+        if fail_once:
+            raise RuntimeError('controlled disposable inference failure')
         if job['kind'] == 'memory':
             value = '\n\n'.join(row.get(key) or '' for key in
                                 ('title', 'summary', 'content', 'place_text'))
@@ -120,6 +122,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--synthetic-dev', action='store_true')
     mode.add_argument('--gte-small-dev', action='store_true')
+    parser.add_argument('--fail-once-dev', action='store_true')
     parser.add_argument('--ci-container')
     parser.add_argument('--max-jobs', type=int, default=1)
     args = parser.parse_args()
@@ -131,6 +134,8 @@ def main():
         raise SystemExit('Worker disabled; disposable CI mode required')
     if not 1 <= args.max_jobs <= 50 or not 5 <= profile['lease_seconds'] <= 3600:
         raise SystemExit('Worker bounds exceeded')
+    if args.fail_once_dev and not (args.gte_small_dev and args.max_jobs == 1):
+        raise SystemExit('Controlled failure requires one pinned DEV CI job')
     db = PsqlContainer(args.ci_container)
     selected_mode = 'pinned' if args.gte_small_dev else 'synthetic'
     if selected_mode == 'pinned':
@@ -139,9 +144,10 @@ def main():
             raise SystemExit('Pinned DEV model directory required')
         verify_files(Path(directory) / 'gte-small')
     counts = {'ready': 0, 'stale': 0, 'lost': 0, 'empty': 0, 'retry': 0}
-    for _ in range(args.max_jobs):
+    for index in range(args.max_jobs):
         try:
-            status = process_one(db, profile['lease_seconds'], selected_mode)
+            status = process_one(db, profile['lease_seconds'], selected_mode,
+                                 fail_once=args.fail_once_dev and index == 0)
         except Exception as error:
             counts['retry'] += 1
             print(f'DEV worker retry: {type(error).__name__}: {error}', file=sys.stderr)

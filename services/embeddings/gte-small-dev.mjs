@@ -17,7 +17,8 @@ for await (const chunk of process.stdin) {
 if (!text.trim()) throw new Error('embedding input empty');
 const embedder = await pipeline('feature-extraction', 'gte-small', { device: 'cpu', dtype: 'fp32' });
 try {
-  const result = await embedder(text, { pooling: 'mean', normalize: true });
+  const result = await embedder(text, { pooling: 'mean', normalize: true,
+    truncation: true, max_length: 512 });
   const vector = Array.from(result.data);
   if (vector.length !== 384 || vector.some(value => !Number.isFinite(value))) throw new Error('invalid model output');
   const norm = Math.hypot(...vector);

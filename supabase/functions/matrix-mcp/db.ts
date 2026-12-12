@@ -98,23 +98,36 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
           // The generation check and recall run in one snapshot. A concurrent
           // memory write cannot make the second statement see mixed vectors.
           const state=await tx(async q=>{
-            const [memory]=await q`select count(*) filter(where embedding is null or embedding_status<>'ready' or embedding_model<>${pinned})::int as unready
-              from public.memory_nodes where owner_id=${OWNER}::uuid and lifecycle_status='active'`;
+            const [memory]=await q`select
+                count(*) filter(where embedding is null)::int as pending,
+                count(*) filter(where embedding is not null and embedding_status='ready'
+                  and embedding_model=${pinned} and embedding_input_hash=
+                    md5(concat_ws(E'\n\n',coalesce(title,''),coalesce(summary,''),coalesce(content,''),coalesce(place_text,''))))::int as compatible,
+                count(*) filter(where embedding is not null and (embedding_status<>'ready'
+                  or embedding_model<>${pinned} or embedding_input_hash is distinct from
+                    md5(concat_ws(E'\n\n',coalesce(title,''),coalesce(summary,''),coalesce(content,''),coalesce(place_text,'')))))::int as incompatible
+              from public.memory_nodes where owner_id=${OWNER}::uuid and lifecycle_status='active'
+                ${args.memory_types?q`and memory_type=any(${args.memory_types}::text[])`:q``}
+                ${args.occurred_after?q`and occurred_at>=${args.occurred_after}::timestamptz`:q``}
+                ${args.occurred_before?q`and occurred_at<=${args.occurred_before}::timestamptz`:q``}`;
             const [request]=await q`select query_text,status,embedding::text as embedding,embedding_model,expires_at>now() as unexpired
               from public.matrix_recall_requests where owner_id=${OWNER}::uuid and query_hash=md5(${args.query})`;
-            if(memory.unready===0 && request?.query_text===args.query && request.status==='ready' &&
+            if(memory.incompatible===0 && memory.compatible>0 && request?.query_text===args.query && request.status==='ready' &&
                request.embedding_model===pinned && request.embedding && request.unexpired){
               const r=(await q`select public.matrix_recall(${q.json({...payload,
                 query_embedding:JSON.parse(request.embedding),channel:'matrix-mcp-dev-pinned'})}::jsonb) as result`)[0].result;
-              return {ready:true,result:r};
+              return {ready:true,result:r,pending:memory.pending};
             }
-            return {unready:memory.unready,request};
+            return {memory,request};
           },'isolation level repeatable read');
           if(state.ready){
             return await finishSearch({...state.result,mode:'hybrid_dev_pinned',semantic_equivalence:'unverified',
-              dev_model:pinned,notice:'Híbrido DEV con ONNX público fijado; sin paridad demostrada con el runtime alojado.'},args);
+              dev_model:pinned,coverage:state.pending>0?'partial':'complete',pending_memories:state.pending,
+              notice:state.pending>0
+                ? 'Cobertura vectorial parcial DEV: recuerdos pendientes sólo participan por FTS; sin paridad alojada.'
+                : 'Híbrido DEV con ONNX público fijado; sin paridad demostrada con el runtime alojado.'},args);
           }
-          if(state.unready>0 || state.request?.status==='error' ||
+          if(state.memory.incompatible>0 || state.memory.compatible===0 || state.request?.status==='error' ||
              (state.request?.embedding_model && state.request.embedding_model!==pinned))break;
           if(attempt<11)await new Promise(r=>setTimeout(r,250));
         }

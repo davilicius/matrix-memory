@@ -54,11 +54,26 @@ old job stale, and a query or memory awaiting the queue yields an explicit
 Spanish FTS fallback. The test exercises the MCP handler with synthetic
 identities and actual PostgreSQL RLS. Its token verifier is a fixture, so this
 does not add evidence for a real IdP. It does not insert test vectors directly.
-Memory and query vectors are marked with the same full model revision; the
-handler refuses hybrid results if any active memory has a missing/different
-generation. The generation check and recall share a repeatable-read snapshot;
-an expired query cache entry is requeued. The narrow DEV query cache is not a
-production reindex manager.
+Memory and query vectors are marked with the same full model revision. The
+handler uses ready vectors of that revision and owner; pending rows participate
+only through FTS and return `coverage: partial` with a pending count. A
+non-null incompatible/stale vector causes text fallback rather than mixing
+spaces. If the query vector or every compatible memory vector is absent, it
+also falls back to text. The generation check and recall share a repeatable-read
+snapshot; an expired query cache entry is requeued. The narrow DEV query cache
+is not a production reindex manager.
+
+The fixed synthetic Spanish probe in `tests/gte-small-spanish-eval.json`
+declares relevance before the run and prints lexical and hybrid top three for
+paraphrase, operations, negation, a date and long input. These are observations
+from a tiny fictional corpus, not an accuracy estimate. The local model helper
+truncates at **512 tokens**; long input can omit later evidence. [Supabase's
+published model guide](https://supabase.com/docs/guides/functions/ai-models)
+describes `gte-small` as English-focused, so Spanish ranking and negation need
+separate review before any real use. The focal test also delays a new A memory,
+keeps B at full coverage, injects one controlled inference failure in the CI
+worker, advances only the disposable queue clock, and checks one successful
+retry without a duplicate job.
 
 If hosted output references remain unavailable, request a **separate approved
 embedding space**, not an in-place mixed vector index: pin model/runtime and
