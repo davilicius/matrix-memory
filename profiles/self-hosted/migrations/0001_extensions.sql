@@ -5,3 +5,4 @@ revoke all on schema extensions from public;
 create extension vector with schema extensions;
 create extension pg_trgm with schema extensions;
 grant usage on schema extensions to matrix_owner;
+grant usage on schema extensions to matrix_embedding_worker;
