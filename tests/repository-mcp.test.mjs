@@ -165,7 +165,9 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     } })).body.result;
     assert.equal(misspelled.isError, undefined, JSON.stringify(misspelled));
     assert.equal(misspelled.structuredContent.hits.length, 0);
-    assert.ok(misspelled.structuredContent.spelling_candidates.some(item => item.id === spanishId));
+    assert.ok(misspelled.structuredContent.spelling_candidates.some(item => item.id === spanishId),
+      JSON.stringify({ context: misspelled.structuredContent.spelling_context,
+        candidates: misspelled.structuredContent.spelling_candidates.map(item => item.title) }));
     const current = (await call(handler, a, 'tools/call', { name: 'resolve_current', arguments: {
       query: 'Proyecto Chilango', limit: 8,
     } })).body.result;
