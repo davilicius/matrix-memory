@@ -129,7 +129,9 @@ test('private HTTPS OAuth reaches DEV PostgreSQL roles, owner RLS and real sessi
         params: { name, arguments: args } });
       const response = await tlsRequest(mcpSocket, 'matrix.example.test', ca, '/mcp', body, bearer);
       assert.equal(response.authorized, true);
-      return { status: response.status, result: JSON.parse(response.text)?.result };
+      let result;
+      try { result = JSON.parse(response.text)?.result; } catch { result = undefined; }
+      return { status: response.status, result };
     };
     const a = token('a', 'combined-a');
     const b = token('b', 'combined-b');
