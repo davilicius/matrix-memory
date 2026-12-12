@@ -12,7 +12,17 @@ n8n="matrix4-n8n-bridge-$suffix"
 pg="matrix4-gte-$suffix"
 socket_dir="$(mktemp -d "${RUNNER_TEMP}/matrix4-gte-socket.XXXXXX")"
 chmod 0777 "$socket_dir"
-cleanup() { docker rm -f "$n8n" "$pg" >/dev/null 2>&1 || true; rm -rf -- "$socket_dir"; }
+cleanup() {
+  docker rm -f "$n8n" "$pg" >/dev/null 2>&1 || true
+  if docker container inspect "$n8n" >/dev/null 2>&1 ||
+     docker container inspect "$pg" >/dev/null 2>&1; then
+    printf '%s\n' 'N8N_SIGNED_BRIDGE_CLEANUP_FAIL container remains' >&2
+    exit 1
+  fi
+  rm -rf -- "$socket_dir"
+  test ! -e "$socket_dir"
+  printf '%s\n' 'N8N_SIGNED_BRIDGE_CLEANUP containers_absent=true socket_dir_absent=true'
+}
 trap cleanup EXIT
 export MATRIX4_SOCKET_DIR="$socket_dir" MATRIX4_N8N_CONTAINER="$n8n" MATRIX4_CONTAINER="$pg"
 stage=pull
@@ -65,7 +75,9 @@ docker run --detach --rm --network none --name "$n8n" \
   --mount "type=bind,source=$PWD/tests/fixtures/n8n-matrix-client.mjs,target=/tmp/matrix-client.mjs,readonly" \
   --mount "type=bind,source=$PWD/tests/fixtures/n8n-matrix-activate.mjs,target=/tmp/matrix-activate.mjs,readonly" \
   -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
-  -e N8N_TEMPLATES_ENABLED=false -e N8N_METRICS=false "$n8n_image" >/dev/null
+  -e N8N_TEMPLATES_ENABLED=false -e N8N_METRICS=false \
+  -e EXECUTIONS_DATA_SAVE_ON_SUCCESS=none -e EXECUTIONS_DATA_SAVE_ON_ERROR=none \
+  -e EXECUTIONS_DATA_SAVE_ON_PROGRESS=false "$n8n_image" >/dev/null
 test "$(docker exec "$n8n" n8n --version)" = 2.29.10
 for _ in $(seq 1 45); do
   if docker exec "$n8n" node -e "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then break; fi
@@ -81,4 +93,4 @@ test -z "$(docker port "$n8n")"
 test -z "$(docker port "$pg")"
 stage=signed_bridge_trial
 node --test tests/n8n-signed-bridge-dev.test.mjs
-printf '%s\n' 'N8N_SIGNED_BRIDGE_DEV disposable containers removed after test'
+printf '%s\n' 'N8N_SIGNED_BRIDGE_DEV trial_completed=true cleanup_pending=trap'
