@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -93,16 +93,21 @@ test('official n8n transports every authorized synthetic call to the signed Matr
       }
       assert.equal(proxyReady, true, 'private n8n socket proxy started');
       let passedViaN8n = 0;
+      const forwardedCount = () => existsSync(join(root, 'n8n-forwarded.count'))
+        ? readFileSync(join(root, 'n8n-forwarded.count'), 'utf8').trim().split('\n').length : 0;
       async function call(subject, name, args) {
         const body = JSON.stringify({ jsonrpc: '2.0', id: `bridge-${subject}-${passedViaN8n + 1}`,
           method: 'tools/call', params: { name, arguments: args } });
         const proof = await issue(oauthToken(subject), Buffer.from(body));
         assert.ok(proof, 'OAuth validated by bridge');
+        const before = forwardedCount();
         const result = await client(proof, body);
         assert.equal(result.status, 200, `n8n call status ${result.status}`);
-        assert.equal(result.path, 'matrix-dev-signed-bridge', 'n8n Respond to Webhook ran');
+        assert.equal(forwardedCount(), before + 1, 'n8n HTTP Request forwarded this call');
+        const parsed = JSON.parse(result.body);
+        assert.ok(parsed.result, `MCP result missing; response keys=${Object.keys(parsed).join(',')}`);
         passedViaN8n++;
-        return JSON.parse(result.body).result;
+        return parsed.result;
       }
       const savedA = await call('a', 'remember', { event_key: 'bridge-a-note', memory_type: 'fact',
         title: 'Nota ficticia A', content: 'El archivo ficticio A pertenece a A.', source: { type: 'note' } });
@@ -123,7 +128,7 @@ test('official n8n transports every authorized synthetic call to the signed Matr
       assert.equal((await call('b', 'fetch', { id: idB })).structuredContent.memory.id, idB);
       const invalid = await client('invalid-proof', revokedBody);
       assert.notEqual(invalid.status, 200, 'invalid proof fails closed through n8n');
-      const count = readFileSync(join(root, 'n8n-forwarded.count'), 'utf8').trim().split('\n').length;
+      const count = forwardedCount();
       assert.ok(count >= passedViaN8n + 2, 'all successful and rejected calls traversed n8n forwarder');
       console.log('N8N_SIGNED_BRIDGE_DEV ' + JSON.stringify({ official_n8n: '2.29.10',
         valid_calls_via_n8n: passedViaN8n, a_b_own: true, cross_account_denied: true,
