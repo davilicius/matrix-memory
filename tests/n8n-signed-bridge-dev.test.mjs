@@ -104,6 +104,9 @@ test('official n8n transports every authorized synthetic call to the signed Matr
         const result = await client(proof, body);
         assert.equal(result.status, 200, `n8n call status ${result.status}`);
         assert.equal(forwardedCount(), before + 1, 'n8n HTTP Request forwarded this call');
+        const forwarded = readFileSync(join(root, 'n8n-forwarded.count'), 'utf8').trim().split('\n').at(-1);
+        assert.equal(forwarded, '200;auth=true', `Matrix upstream status/auth=${forwarded}; n8n body length=${result.body.length}`);
+        assert.ok(result.body.length > 0, 'n8n returned an empty body despite Matrix 200');
         const parsed = JSON.parse(result.body);
         assert.ok(parsed.result, `MCP result missing; response keys=${Object.keys(parsed).join(',')}`);
         passedViaN8n++;
