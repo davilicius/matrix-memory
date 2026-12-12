@@ -1,4 +1,5 @@
 {
+  "id": "matrix-synthetic-preflight",
   "name": "Matrix synthetic MCP preflight (inactive)",
   "nodes": [
     {
