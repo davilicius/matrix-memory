@@ -43,7 +43,7 @@ test('pinned public ONNX gte-small: Spanish synthetic hybrid and A/B RLS', async
     const recall = async (owner, vector) => app.begin(async (tx) => {
       await tx`set role matrix_app_runtime`;
       await tx`select set_config('matrix.owner', ${owner}, true)`;
-      const [row] = await tx`select public.matrix_recall(${JSON.stringify({ query, query_embedding: vector, limit: 4, hops: 0 })}::jsonb) as result`;
+      const [row] = await tx`select public.matrix_recall(${tx.json({ query, query_embedding: vector, limit: 4, hops: 0 })}) as result`;
       return row.result;
     });
     const a = await recall(rows[0][0], queryVector);
