@@ -48,6 +48,8 @@ printf 'create database matrix_dev owner matrix_owner;\n' | sql postgres
 printf 'revoke all on database matrix_dev from public;\n' | sql
 cat profiles/self-hosted/migrations/0001_extensions.sql | sql
 test "$(printf "select extversion from pg_extension where extname='vector';" | sql)" = "$vector_version"
+python3 -B scripts/build-self-hosted-baseline.py --check
+python3 -B scripts/build-portable-rpcs.py --check
 as_owner profiles/self-hosted/migrations/0001_identity.sql
 as_owner profiles/self-hosted/migrations/0002_repository_schema.sql
 as_owner profiles/self-hosted/migrations/0002_owner_rls.sql
@@ -55,6 +57,28 @@ as_owner profiles/self-hosted/migrations/0003_role_grants.sql
 as_owner profiles/self-hosted/migrations/0004_embedding_queue.sql
 as_owner profiles/self-hosted/migrations/0005_synthetic_completion.sql
 as_owner profiles/self-hosted/migrations/0006_portable_rpcs.sql
+
+# Inspect only definitions created from public repository SQL inside this
+# discarded database. Emit booleans, never function text or catalog hashes.
+test "$(cat <<'SQL' | sql
+select count(*) from pg_proc where oid in (
+ 'public.memory_context(uuid[],integer)'::regprocedure,
+ 'public.matrix_remember(jsonb)'::regprocedure,
+ 'public.matrix_supersede(jsonb)'::regprocedure
+) and not prosecdef and position('matrix.owner' in pg_get_functiondef(oid))>0
+  and position('auth.uid()' in pg_get_functiondef(oid))=0;
+SQL
+)" = 3
+test "$(cat <<'SQL' | sql
+select count(*) from pg_proc where oid='public.archive_memory_version()'::regprocedure
+ and not prosecdef and proconfig @> ARRAY['search_path='];
+SQL
+)" = 1
+test "$(cat <<'SQL' | sql
+select count(*) from pg_trigger where not tgisinternal and tgname in
+ ('memory_nodes_set_updated_at','memory_nodes_archive_version','zz_memory_supersession_stamp');
+SQL
+)" = 3
 
 test "$(printf "select count(*) from pg_class where relforcerowsecurity and relname in ('profiles','life_periods','entities','sources','memory_nodes','memory_edges','memory_entities','memory_versions','retrieval_history','legacy_directives','matrix_recall_requests');" | sql)" = 11
 test "$(printf "select am.amname from pg_class i join pg_am am on am.oid=i.relam where i.relname='memory_nodes_embedding_hnsw_idx';" | sql)" = hnsw
