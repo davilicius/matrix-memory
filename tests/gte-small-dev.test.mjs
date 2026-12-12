@@ -33,9 +33,12 @@ test('pinned public ONNX gte-small: Spanish synthetic hybrid and A/B RLS', async
     const inserted = [];
     for (const [owner, title, content] of rows) {
       const [row] = await admin`
-        insert into public.memory_nodes(owner_id,memory_type,title,content,embedding,embedding_status)
-        values (${owner},'fact',${title},${content},${JSON.stringify(await embed(content))}::extensions.vector,'ready')
-        returning id,owner_id`;
+        insert into public.memory_nodes(owner_id,memory_type,title,content)
+        values (${owner},'fact',${title},${content}) returning id,owner_id`;
+      // The versioned before-insert trigger clears stale vectors and queues work.
+      // Complete only this synthetic row after its input has been recorded.
+      await admin`update public.memory_nodes set embedding=${JSON.stringify(await embed(content))}::extensions.vector,
+        embedding_status='ready' where id=${row.id}`;
       inserted.push(row);
     }
     const query = 'factura de fibra óptica';
