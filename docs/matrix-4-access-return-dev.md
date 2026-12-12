@@ -56,7 +56,9 @@ identities and actual PostgreSQL RLS. Its token verifier is a fixture, so this
 does not add evidence for a real IdP. It does not insert test vectors directly.
 Memory and query vectors are marked with the same full model revision; the
 handler refuses hybrid results if any active memory has a missing/different
-generation. The narrow DEV query cache is not a production reindex manager.
+generation. The generation check and recall share a repeatable-read snapshot;
+an expired query cache entry is requeued. The narrow DEV query cache is not a
+production reindex manager.
 
 If hosted output references remain unavailable, request a **separate approved
 embedding space**, not an in-place mixed vector index: pin model/runtime and

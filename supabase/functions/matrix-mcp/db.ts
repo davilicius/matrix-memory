@@ -13,8 +13,8 @@ export function makeBackendFactory(databaseUrl:string,maxConnections=4,databaseR
 export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:ReturnType<typeof postgres>,databaseRole:'authenticated'|'matrix_app_runtime'='authenticated',schemaProfile:'canonical'|'repository_projection'|'repository_pinned_dev'='canonical'):Backend {
   const OWNER = ownerId;
   const sql=sharedSql??postgres(databaseUrl,{prepare:false,max:1,idle_timeout:10,connect_timeout:10,max_lifetime:60});
-  async function tx(fn:(q:any)=>Promise<any>) {
-    return await sql.begin(async(q:any)=>{
+  async function tx(fn:(q:any)=>Promise<any>, isolation='') {
+    return await sql.begin(isolation,async(q:any)=>{
       if(databaseRole==='matrix_app_runtime'){
         await q`set local role matrix_app_runtime`;
         await q`select set_config('matrix.owner',${OWNER},true),set_config('statement_timeout','12000',true),set_config('lock_timeout','3000',true)`;
@@ -89,20 +89,29 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
           await q`insert into public.matrix_recall_requests(owner_id,query_text,query_hash)
             values(${OWNER}::uuid,${args.query},md5(${args.query}))
             on conflict(owner_id,query_hash) do nothing`;
+          await q`update public.matrix_recall_requests set status='queued',embedding=null,
+              embedding_model=null,expires_at=now()+interval '24 hours'
+            where owner_id=${OWNER}::uuid and query_hash=md5(${args.query})
+              and query_text=${args.query} and expires_at<=now()`;
         });
         for(let attempt=0;attempt<12;attempt++){
+          // The generation check and recall run in one snapshot. A concurrent
+          // memory write cannot make the second statement see mixed vectors.
           const state=await tx(async q=>{
             const [memory]=await q`select count(*) filter(where embedding is null or embedding_status<>'ready' or embedding_model<>${pinned})::int as unready
               from public.memory_nodes where owner_id=${OWNER}::uuid and lifecycle_status='active'`;
-            const [request]=await q`select query_text,status,embedding::text as embedding,embedding_model
+            const [request]=await q`select query_text,status,embedding::text as embedding,embedding_model,expires_at>now() as unexpired
               from public.matrix_recall_requests where owner_id=${OWNER}::uuid and query_hash=md5(${args.query})`;
+            if(memory.unready===0 && request?.query_text===args.query && request.status==='ready' &&
+               request.embedding_model===pinned && request.embedding && request.unexpired){
+              const r=(await q`select public.matrix_recall(${q.json({...payload,
+                query_embedding:JSON.parse(request.embedding),channel:'matrix-mcp-dev-pinned'})}::jsonb) as result`)[0].result;
+              return {ready:true,result:r};
+            }
             return {unready:memory.unready,request};
-          });
-          if(state.unready===0 && state.request?.query_text===args.query &&
-             state.request.status==='ready' && state.request.embedding_model===pinned && state.request.embedding){
-            const r=await tx(async q=>(await q`select public.matrix_recall(${q.json({...payload,
-              query_embedding:JSON.parse(state.request.embedding),channel:'matrix-mcp-dev-pinned'})}::jsonb) as result`)[0].result);
-            return await finishSearch({...r,mode:'hybrid_dev_pinned',semantic_equivalence:'unverified',
+          },'isolation level repeatable read');
+          if(state.ready){
+            return await finishSearch({...state.result,mode:'hybrid_dev_pinned',semantic_equivalence:'unverified',
               dev_model:pinned,notice:'Híbrido DEV con ONNX público fijado; sin paridad demostrada con el runtime alojado.'},args);
           }
           if(state.unready>0 || state.request?.status==='error' ||
