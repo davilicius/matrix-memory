@@ -4,6 +4,7 @@ on:
     paths:
       - .github/workflows/n8n-preflight-dev.yml
       - tests/n8n-preflight-dev.sh
+      - tests/fixtures/n8n-mcp-preflight.json
 permissions:
   contents: read
 jobs:

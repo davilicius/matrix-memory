@@ -1,0 +1,32 @@
+{
+  "name": "Matrix synthetic MCP preflight (inactive)",
+  "nodes": [
+    {
+      "parameters": {
+        "authentication": "n8nOAuth2",
+        "requireExecuteAccess": true,
+        "path": "matrix-synthetic-preflight"
+      },
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "id": "a6ec1b80-4d3e-4f7a-a4a8-df339afdd001",
+      "name": "Synthetic MCP Trigger"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.toolCalculator",
+      "typeVersion": 1,
+      "position": [-220, 180],
+      "id": "a6ec1b80-4d3e-4f7a-a4a8-df339afdd002",
+      "name": "Synthetic Calculator"
+    }
+  ],
+  "connections": {
+    "Synthetic Calculator": {
+      "ai_tool": [[{"node": "Synthetic MCP Trigger", "type": "ai_tool", "index": 0}]]
+    }
+  },
+  "settings": {},
+  "active": false
+}

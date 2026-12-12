@@ -18,6 +18,7 @@ stage=n8n_start
 docker run --detach --rm --network none --name "$name" \
   --memory 1g --cpus 2 --pids-limit 256 \
   --tmpfs /home/node/.n8n:rw,size=128m,uid=1000,gid=1000 \
+  --mount "type=bind,source=$PWD/tests/fixtures/n8n-mcp-preflight.json,target=/tmp/matrix-preflight.json,readonly" \
   -e N8N_DIAGNOSTICS_ENABLED=false \
   -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
   -e N8N_TEMPLATES_ENABLED=false \
@@ -34,8 +35,12 @@ for _ in $(seq 1 45); do
   sleep 2
 done
 test "$health" = 1
+stage=n8n_network
 test "$(docker inspect "$name" --format '{{.HostConfig.NetworkMode}}')" = none
-test "$(docker inspect "$name" --format '{{json .HostConfig.PortBindings}}')" = null
+stage=n8n_ports
+test -z "$(docker port "$name")"
+stage=workflow_import
+docker exec "$name" n8n import:workflow --input=/tmp/matrix-preflight.json >/dev/null
 stage=pg_start
 docker run --detach --rm --network none --name "$pg_name" \
   --memory 512m --cpus 1 --pids-limit 128 \
