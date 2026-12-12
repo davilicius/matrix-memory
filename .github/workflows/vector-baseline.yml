@@ -12,5 +12,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Install pinned test dependencies in disposable runner
+        run: npm ci --no-audit --no-fund
       - name: PostgreSQL 16 and pgvector 0.8.7 exact migration
         run: bash tests/vector-baseline-ci.sh

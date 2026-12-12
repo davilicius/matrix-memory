@@ -8,15 +8,19 @@ cd "$(dirname "$0")/.."
 # pgvector 0.8.7 / PostgreSQL 16 Bookworm, Docker Hub manifest digest.
 image='pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f'
 container="matrix4-vector-${GITHUB_RUN_ID:-dev}-${GITHUB_RUN_ATTEMPT:-1}"
-cleanup() { docker stop "$container" >/dev/null 2>&1 || true; }
+socket_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/matrix4-socket.XXXXXX")"
+chmod 0777 "$socket_dir"
+cleanup() { docker stop "$container" >/dev/null 2>&1 || true; rm -rf -- "$socket_dir"; }
 trap cleanup EXIT
 
-# No published port, host mount, external network or persistent volume.
+# No published port, external network or persistent volume. The empty bind
+# directory exposes only this container's Unix socket to the Node CI test.
 docker run --detach --rm --network none \
   --name "$container" --memory 1g --cpus 2 --pids-limit 256 \
   --tmpfs /var/lib/postgresql/data:rw,size=512m \
+  --mount "type=bind,source=$socket_dir,target=/run/matrix4" \
   -e POSTGRES_HOST_AUTH_METHOD=trust \
-  "$image" -c listen_addresses='' >/dev/null
+  "$image" -c listen_addresses='' -c unix_socket_directories=/var/run/postgresql,/run/matrix4 >/dev/null
 for _ in $(seq 1 30); do
   if docker exec "$container" pg_isready -q -U postgres; then break; fi
   sleep 1
@@ -94,4 +98,5 @@ sleep 6
 python3 -B services/embeddings/worker.py --synthetic-dev --ci-container "$container" --max-jobs 2
 test "$(printf "select state,attempts from matrix_jobs.embedding_jobs where id=%s;" "$stale_lease" | sql)" = 'done|2'
 test "$(printf "select count(*) from public.memory_nodes where embedding_status='ready' and extensions.vector_dims(embedding)=384;" | sql)" = 3
+MATRIX4_SOCKET_DIR="$socket_dir" node --test tests/repository-mcp.test.mjs
 echo 'exact-vector baseline and synthetic worker: PostgreSQL 16, pgvector 0.8.7, vector(384), HNSW, lab roles, retry and lease recovery PASS; container discarded'
