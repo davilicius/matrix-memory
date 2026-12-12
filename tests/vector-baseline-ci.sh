@@ -141,6 +141,9 @@ MATRIX4_SOCKET_DIR="$socket_dir" node --test tests/repository-mcp.test.mjs
 # New bounded-load/restart exercise: leave work pending after the first real
 # worker process exits, then start a second process against the same queue.
 # No row or result can be completed twice. These are synthetic CI rows only.
+# The preceding MCP fixture may enqueue other synthetic work; defer only those
+# prior jobs in this discarded database so the measured batch is 24 exact jobs.
+printf "update matrix_jobs.embedding_jobs set available_at=now()+interval '1 day' where state='queued';" | sql
 printf "set role matrix_app_runtime; begin; set local matrix.owner='11111111-1111-4111-8111-111111111111'; insert into public.memory_nodes(owner_id,memory_type,title,content,event_key) select '11111111-1111-4111-8111-111111111111','fact','load-'||n,'synthetic','load-'||n from generate_series(1,24) n; commit;" | sql matrix_dev matrix_dev_app
 load_started=$SECONDS
 python3 -B services/embeddings/worker.py --synthetic-dev --ci-container "$container" --max-jobs 7
