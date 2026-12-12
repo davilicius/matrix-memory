@@ -23,6 +23,16 @@ jobs:
           npm run check
           npm test
           node --test services/mcp/*.test.mjs
+          node --test tests/transport-preflight.test.mjs
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 8b07e221b2bbd82ef03078316ee29e467d62341a
+          path: previous-artifact
+          persist-credentials: false
+      - name: Previous artifact clean synthetic transport start
+        env:
+          MATRIX4_PREVIOUS_ROOT: ${{ github.workspace }}/previous-artifact
+        run: node --test tests/transport-preflight.test.mjs
       - name: Check production migration history
         run: |
           python3 tests/check-production-history.py

@@ -136,5 +136,20 @@ sleep 6
 python3 -B services/embeddings/worker.py --synthetic-dev --ci-container "$container" --max-jobs 2
 test "$(printf "select state,attempts from matrix_jobs.embedding_jobs where id=%s;" "$stale_lease" | sql)" = 'done|2'
 test "$(printf "select count(*) from public.memory_nodes where embedding_status='ready' and extensions.vector_dims(embedding)=384;" | sql)" = 3
+
+# New bounded-load/restart exercise: leave work pending after the first real
+# worker process exits, then start a second process against the same queue.
+# No row or result can be completed twice. These are synthetic CI rows only.
+printf "set role matrix_app_runtime; begin; set local matrix.owner='11111111-1111-4111-8111-111111111111'; insert into public.memory_nodes(owner_id,memory_type,title,content,event_key) select '11111111-1111-4111-8111-111111111111','fact','load-'||n,'synthetic','load-'||n from generate_series(1,24) n; commit;" | sql matrix_dev matrix_dev_app
+load_started=$SECONDS
+python3 -B services/embeddings/worker.py --synthetic-dev --ci-container "$container" --max-jobs 7
+test "$(printf "select count(*) from matrix_jobs.embedding_jobs where state='queued' and resource_id in (select id from public.memory_nodes where event_key like 'load-%%');" | sql)" = 17
+python3 -B services/embeddings/worker.py --synthetic-dev --ci-container "$container" --max-jobs 25
+load_elapsed=$((SECONDS-load_started))
+test "$load_elapsed" -le 180
+test "$(printf "select count(*) from public.memory_nodes where event_key like 'load-%%' and embedding_status='ready' and extensions.vector_dims(embedding)=384;" | sql)" = 24
+test "$(printf "select count(*) from matrix_jobs.embedding_jobs where state='done' and attempts=1 and resource_id in (select id from public.memory_nodes where event_key like 'load-%%');" | sql)" = 24
+test "$(printf "select count(*) from (select resource_id from matrix_jobs.embedding_jobs where resource_id in (select id from public.memory_nodes where event_key like 'load-%%') group by resource_id having count(*)<>1) duplicates;" | sql)" = 0
+echo "synthetic worker process restart with 17 pending, 24/24 done once in ${load_elapsed}s (limit 180s) PASS"
 MATRIX4_SOCKET_DIR="$socket_dir" node --test tests/repository-mcp.test.mjs
 echo "exact-vector baseline and synthetic worker: PostgreSQL 16, pgvector $vector_version, vector(384), HNSW, lab roles, retry and lease recovery PASS; container discarded"
