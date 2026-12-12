@@ -1,59 +1,32 @@
-# Recovery gate for the self-hosted candidate
+# Matrix autohospedado · Reconstrucción y recuperación
 
-This is a procedure for a future approved window. It does not authorize a
-backup, restore, service change, real account, migration or cutover. Keep
-inventory paths, host names, credentials and backup identifiers in private
-operational evidence, outside this public repository.
+**MATRIX-4 puede avanzar sin respaldos mientras el entorno sea aislado, reproducible y use exclusivamente datos sintéticos.** Antes de incorporar información real, MATRIX-5 exige probar la recuperación de Matrix. Una imagen de la máquina virtual queda fuera de ambas etapas.
 
-## Read-only accreditation before any shared-service change
+| Situación | Cómo continuar | Evidencia para la revisión |
+|---|---|---|
+| MATRIX-4 · Desarrollo aislado | Reconstruir desde GitHub en un destino desechable. No solicitar dumps, snapshots, copias del clúster, imágenes de VM ni espacio NFS. | Commit, versiones, migraciones aplicadas y resultados con dos identidades sintéticas. |
+| Cambio propuesto a un servicio existente | Separar el paso y documentar su impacto. Continuar el trabajo independiente. | Alcance aprobado y mecanismo de reversión específico para el componente afectado. |
+| MATRIX-5 · Antes del primer dato real | Probar un respaldo cifrado de Matrix y su restauración aislada con datos sintéticos. | Integridad, aislamiento, tiempos de recuperación y aprobación explícita del responsable del piloto. |
 
-1. Record the current status and activity of the existing automation service
-   and PostgreSQL without reading application rows or secrets. Identify any
-   active critical job and the available CPU, RAM, disk and I/O budget.
-2. Inspect the existing backup catalog, its most recent successful run, the
-   archive identity, size, verification result and retention. A checksum or
-   archive format check proves transport integrity; it does not prove a
-   consistent PostgreSQL restore. An older image cannot be presented as a
-   current pre-change point.
-3. Confirm that a consistent logical database backup and a configuration
-   recovery copy cover the exact resources that would be changed. Keep copies
-   encrypted outside the candidate host and verify that the decryption key is
-   available to the recovery operator. Handle any application export privately.
-4. Obtain evidence of an isolated restore: exact input archive, command and
-   version, successful completion with errors fatal, schema and role checks,
-   integrity checks, elapsed time and measured recovery point. The isolated
-   target must not connect to the live application or external routes. A
-   listing of archive contents or an untested restore plan is insufficient.
-5. Compare recovery time and point with the approved limits. If either is
-   unknown, or a critical job is active, hold the shared-service step.
+## MATRIX-4 · Cómo demostrar que el entorno se puede reconstruir
 
-## Minimal future execution path
+1. Identificar el commit del candidato y registrar las versiones de PostgreSQL, extensiones, Node y Python. Versionar el esquema inicial, migraciones ordenadas, código, dependencias fijadas, datos de prueba y definiciones de workflows nuevos sin credenciales. Indicar los pasos que todavía falten.
+2. Usar una instancia de prueba vacía y desechable. Conservar la base ya instalada. No borrar, restaurar encima ni recrear recursos existentes. No importar recuerdos ni credenciales de producción.
+3. Aplicar el esquema canónico antes de las migraciones de identidad y de seguridad por fila (RLS). Verificar objetos, restricciones y permisos efectivos. Mantener al propietario sin inicio de sesión y separar los roles de aplicación. Comprobar que estos no puedan conectarse a bases ajenas, incluso por permisos heredados de `PUBLIC`. Si falla el aislamiento, detener la habilitación de esos accesos sin modificar permisos ajenos.
+4. Ejecutar las pruebas del [adaptador MCP](../services/mcp/README.md). Con dos identidades sintéticas, verificar las ocho herramientas, acceso cruzado denegado, idempotencia, revocación y reutilización de conexiones. Comprobar también la cola y el worker. Distinguir la evidencia de PGlite de las pruebas sobre PostgreSQL real.
+5. Repetir la instalación desde el mismo commit en un destino limpio y comparar esquema y resultados. Registrar diferencias, pruebas pendientes y la forma de regresar a la versión anterior. Si falta un artefacto, completar su versionado antes de declarar reproducible el candidato.
 
-Schedule a low-activity window and a bounded, consistent PostgreSQL dump of
-the affected database using an existing authorized identity. Transfer it
-directly to approved encrypted off-host storage; never place plaintext in a
-public repository or service log. Restore into a disposable, network-isolated
-PostgreSQL instance with matching major version and extensions, run
-`pg_restore --exit-on-error`, and verify schema, constraints, role boundaries
-and application health using permitted metadata or synthetic probes. If a
-workflow route is to change, preserve and verify its prior version through the
-supported API before publishing, and prepare a change limited to that route.
-Record start and finish times and the exact rollback decision point. Do not
-restart the shared PostgreSQL service or alter existing database roles.
+La reconstrucción se limita al entorno desechable. Mantener intactos el origen Supabase, las bases y los permisos preexistentes, los workflows activos y los servicios compartidos. Si se detectan datos reales, suspender su uso y revisar el alcance antes de continuar.
 
-A hypervisor image backup can complement this path. Its integrity check and
-guest freeze/thaw evidence must be reviewed separately, and its restore must
-be proven on an isolated destination. If creating a new image invokes the
-guest agent, it requires the explicit authorization applicable to that
-intervention and destination. A full image restore must never be tested over
-the live VM.
+## MATRIX-5 · Prueba previa al piloto
 
-## Missing prerequisites
+- Delimitar la base de Matrix y la configuración necesaria para recuperarla. Acordar la pérdida máxima admisible de datos (RPO) y el tiempo máximo de recuperación (RTO).
+- Generar una copia lógica consistente de Matrix con datos sintéticos, cifrarla y guardarla fuera del host. Verificar que el operador autorizado pueda descifrarla. Mantener las claves fuera del repositorio y de los registros.
+- Restaurar en un destino aislado, sin conexión con aplicaciones activas ni rutas externas, con versiones compatibles de PostgreSQL y extensiones. Para archivos de formato compatible, usar `pg_restore --exit-on-error`. Verificar restricciones, conteos, permisos, aislamiento entre cuentas y funcionamiento de la aplicación.
+- Comparar los tiempos y el punto recuperado con los objetivos acordados. Una suma de verificación por sí sola no demuestra que se pueda restaurar. Si falla la prueba, posponer el piloto. Conservar el origen y exigir autorización expresa antes de usar datos reales, migrar cuentas o cambiar rutas.
 
-The operator needs a current, verified recovery copy, suitable encrypted
-off-host storage, a disposable isolated restore target with capacity, the
-necessary authorized backup/restore identities, and a window with no critical
-jobs. Approval for a new hypervisor backup, a guest-agent-assisted snapshot,
-or processing real application data on a restore target must be established
-separately if the existing scope does not cover it. Until these are evidenced,
-the database and service gate stays closed.
+## Evidencia para el DOT
+
+Registrar en el ticket privado la etapa, commit, entorno, fecha, comandos sin secretos, resultados, límites y siguiente paso. El DOT revisa la evidencia de la etapa correspondiente. En MATRIX-4, registrar la restauración como «corresponde a MATRIX-5». No publicar topología, rutas privadas, credenciales, identificadores de respaldos ni datos de usuarios.
+
+Véanse también la [especificación multiusuario](self-hosted-multiuser.md) y la [hoja de ruta](../ROADMAP.md).

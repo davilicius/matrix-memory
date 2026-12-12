@@ -28,8 +28,15 @@ relations, cache and history under concurrent requests; it does not certify
 the real SQL functions, hybrid retrieval, embeddings or supersession contract.
 PGlite serializes database work, so the test does not prove simultaneous
 PostgreSQL connections or pool reuse under load.
-No service or shared database is changed by these tests. A deployable
-candidate still requires a verified canonical baseline, scoped runtime roles,
-worker and queue, live OAuth routing and revocation, backup and restore, load
-and rollback evidence. Do not use this directory as a production configuration.
-See [recovery gate](../../docs/self-hosted-recovery-gate.md).
+No service or shared database is changed by these tests.
+
+## Acceptance by phase
+
+- **MATRIX-4** uses synthetic data only. Verify a clean rebuild from versioned
+  sources without database backups, VM images or snapshots. The candidate still
+  needs a verified canonical baseline, scoped runtime roles, worker and queue,
+  OAuth routing and revocation, load tests and rollback evidence.
+- **MATRIX-5** requires an encrypted off-host Matrix backup and an isolated
+  restore test before introducing real data. Pilot approval is separate.
+
+See the [rebuild and recovery guide](../../docs/self-hosted-recovery-gate.md).

@@ -2,6 +2,10 @@
 
 Estado: especificación para implementación y revisión, no despliegue aprobado. Conserva el contrato de memoria 1.2 y las capacidades MCP 1.8.0. El número de la próxima versión se decide al cerrar las pruebas. No contiene topología, usuarios ni secretos de ninguna instalación real.
 
+## Alcance por etapa
+
+En **MATRIX-4** se desarrolla con datos sintéticos y se verifica la reconstrucción desde GitHub. No se requieren copias ni snapshots. En **MATRIX-5** se valida la recuperación de Matrix antes del primer dato real. Consultar la [guía de reconstrucción y recuperación](self-hosted-recovery-gate.md) para las pruebas y los criterios de cada etapa.
+
 ## Decisión de arquitectura
 
 Separar el núcleo de memoria de los servicios gestionados de Supabase. PostgreSQL y pgvector continúan siendo la fuente de verdad; un servidor HTTP MCP en TypeScript/Node.js, un proveedor OAuth compatible con MCP y un worker Python de embeddings se ejecutan como servicios independientes. Un gateway HTTPS puede delegar la autorización a un proveedor de identidad y enrutar MCP, incluso si existe un orquestador n8n. n8n no es la base de datos ni el proceso que garantiza el aislamiento de recuerdos; tampoco se asume que por sí solo sea un servidor OAuth conforme.
@@ -48,18 +52,18 @@ Inventariar versión exacta, tokenización, truncamiento, pooling, normalizació
 
 ## Entregables de implementación
 
-1. Inventario de instalaciones y recursos, solo lectura: PostgreSQL versión/extensiones/disco/RAM/backup; Node/Python disponibles; servicios, puertos y gateway; obligaciones de OAuth; dependencias Supabase y clientes. Los resultados operativos se guardan de forma privada.
-2. `profiles/self-hosted/`: baseline y migraciones, roles y políticas, fixtures sintéticos; instalación reproducible desde cero y desde snapshot sanitizado; configuración de ejemplo sin secretos.
+1. Inventario de instalaciones y recursos, solo lectura: PostgreSQL versión/extensiones/disco/RAM; Node/Python disponibles; servicios, puertos y gateway; obligaciones de OAuth; dependencias Supabase y clientes. Los resultados operativos se guardan de forma privada.
+2. `profiles/self-hosted/`: baseline y migraciones, roles y políticas, fixtures sintéticos; instalación reproducible desde cero con datos sintéticos; configuración de ejemplo sin secretos.
 3. `services/mcp/`: adaptadores HTTP, OAuth y DB, reutilizando herramientas y lógica 1.8.0; pruebas de contrato y concurrencia. Dependencias fijadas y lockfile.
 4. `services/embeddings/`: worker con modelo/revisión fijados, controles de cola, telemetría y salud; dependencias reproducibles.
-5. `deploy/self-hosted/`: servicios systemd o contenedores según entorno, configuración genérica de gateway, healthchecks, límites de CPU/RAM/conexiones, backups cifrados fuera del host y procedimiento de restauración. No publicar inventario real.
-6. `tests/`: suite de regresión anterior más pruebas de permisos multiusuario, OAuth, embeddings, migración/restore y carga.
+5. `deploy/self-hosted/`: servicios systemd o contenedores según entorno, configuración genérica de gateway, healthchecks, límites de CPU/RAM/conexiones, procedimiento de respaldo cifrado y restauración para MATRIX-5. No publicar inventario real.
+6. `tests/`: suite de regresión anterior más pruebas de permisos multiusuario, OAuth, embeddings, reconstrucción y carga en MATRIX-4, migración y restauración en MATRIX-5.
 
-## Migración y aceptación (sin tocar origen hasta autorización de corte)
+## MATRIX-5 · Piloto y migración con autorización explícita
 
-- Crear base y rol dedicados en destino, nunca modificar la base de n8n ni reutilizar su propietario administrativo. Evaluar recursos y capacidad de backup antes de instalar servicios. Configuración y secretos fuera de Git.
-- Tomar snapshot consistente y backup cifrado; inventariar tablas, filas por dueño, claves, relaciones, fuentes, versiones, grants, extensiones, colas y vectores. Ensayar restauración aislada. No copiar secretos de Auth/Vault ni tokens; migrar identidad con mapeo verificado y reautorizar usuarios.
-- Cargar snapshot en destino aislado. Validar conteos, integridad referencial, hashes de datos canónicos, vectores, resultados de consultas y preservación de IDs. Probar en dos usuarios sintéticos y luego piloto con cuentas nuevas autorizadas. Origen sigue activo; no duplicar escrituras sin diseño de reconciliación.
+- Verificar la base y los roles dedicados ya preparados. Conservar intactas las demás bases y sus permisos. Probar la recuperación de Matrix con datos sintéticos antes de incorporar información real. Configuración y secretos fuera de Git.
+- Solo para una migración de datos autorizada, generar una copia lógica consistente y cifrada del origen de Matrix. Inventariar tablas, filas por dueño, claves, relaciones, fuentes, versiones, grants, extensiones, colas y vectores. Ensayar restauración aislada. No copiar secretos de Auth/Vault ni tokens; migrar identidad con mapeo verificado y reautorizar usuarios.
+- Cargar esa copia en un destino aislado autorizado. Validar conteos, integridad referencial, hashes de datos canónicos, vectores, resultados de consultas y preservación de IDs. Probar en dos usuarios sintéticos y luego piloto con cuentas nuevas autorizadas. Origen sigue activo; no duplicar escrituras sin diseño de reconciliación.
 - Antes del corte: ventana acordada, detener nuevas escrituras en origen, transferir delta consistente y verificar, activar gateway y reconectar clientes si es necesario. No destruir origen. Si falla antes de admitir escrituras en destino, revertir ruta; después de admitirlas, congelar destino y reconciliar delta hacia origen antes de reabrirlo. Tener RPO/RTO acordados y restauración probada.
 - No dar de baja Supabase ni migrar cuentas reales sin aprobación de promoción tras pruebas. Definir política de retención de backups, eliminación de cuentas, alta/baja y responsables operativos.
 
@@ -71,10 +75,11 @@ Inventariar versión exacta, tokenización, truncamiento, pooling, normalizació
 | Aislamiento | A y B con mismo event_key, IDs ajenos, relaciones cruzadas, búsquedas, filtros, paginación, historial, cachés; cero fugas; concurrencia y reutilización de conexiones |
 | OAuth | Firma inválida, token vencido, emisor/audiencia ajenos, cliente sin grant, usuario inactivo, revocación, lote con herramienta prohibida: denegados; reconexión real de cliente |
 | Worker | Embeber memoria/consulta, reiniciar con tareas pendientes, descartar hash obsoleto, fallos y reintentos, compatibilidad o reindexación comprobada |
-| Operación | Instalación limpia, reinicio automático, métricas sin datos privados, límites y capacidad suficientes, restauración fuera del host validada |
-| Corte | Inventario, snapshot/delta y checks, simulación de rollback, piloto aprobado, autorización explícita |
+| Operación | Instalación limpia, reinicio automático, métricas sin datos privados, límites y capacidad suficientes, reconstrucción desde GitHub con datos sintéticos |
+| Recuperación (MATRIX-5) | Respaldo cifrado de Matrix fuera del host y restauración aislada validada antes del piloto |
+| Corte | Inventario, copia lógica y delta y checks, simulación de rollback, piloto aprobado, autorización explícita |
 
-Una prueba unitaria no acredita el despliegue. Cada evidencia debe señalar commit, entorno, fecha, resultado y límites. Si falla una condición de aislamiento o restauración, NO-GO.
+Una prueba unitaria no acredita el despliegue. Cada evidencia debe señalar commit, entorno, fecha, resultado y límites. Si falla el aislamiento, detener la habilitación afectada. Si falta la prueba de restauración, mantener cerrado el piloto y continuar el desarrollo sintético independiente.
 
 ## Referencias
 

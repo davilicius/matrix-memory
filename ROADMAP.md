@@ -2,9 +2,14 @@
 
 La etapa **MCP 1.8.0 está aceptada y cerrada**. Su alcance y pruebas están en [el cierre de versión](docs/release-1.8.0.md).
 
-## Próxima etapa propuesta: perfil autohospedado multiusuario
+## Perfil autohospedado multiusuario en desarrollo
 
-[Especificación de arquitectura, migración y aceptación](docs/self-hosted-multiuser.md). Propuesta pendiente de implementación y validación: independencia de Supabase Cloud, identidad por cuenta y conservación del contrato actual. La versión 1.8.0 permanece operativa sin cambios.
+[Especificación de arquitectura, migración y aceptación](docs/self-hosted-multiuser.md). El adaptador MCP ya tiene pruebas sintéticas. Quedan pendientes la instalación reproducible y la validación operativa completa. La versión 1.8.0 permanece operativa sin cambios.
+
+- **MATRIX-4**. Reconstruir el candidato desde GitHub con datos sintéticos, sin respaldos de la base nueva, el clúster ni la VM.
+- **MATRIX-5**. Validar la recuperación de Matrix antes del primer dato real y obtener aprobación para el piloto.
+
+Consultar la [guía de reconstrucción y recuperación](docs/self-hosted-recovery-gate.md).
 
 ## Prioridades activas
 
