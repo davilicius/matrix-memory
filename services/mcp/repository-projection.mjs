@@ -17,5 +17,5 @@ export function makeRepositoryProjectionFactory(databaseUrl, connectionOptions =
 }
 
 export function createRepositoryProjectionHandler(options) {
-  return createSelfHostedHandler({ ...options, enabledOperations: repositoryProjectionOperations });
+  return createSelfHostedHandler({ ...options, enabledOperations: repositoryProjectionOperations, profile: 'repository_projection' });
 }

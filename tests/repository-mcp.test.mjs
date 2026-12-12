@@ -65,6 +65,8 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     const catalog = await call(handler, a, 'tools/list', {});
     assert.equal(catalog.status, 200);
     assert.deepEqual(catalog.body.result.tools.map(item => item.name).sort(), ['fetch', 'list_recent', 'related', 'resolve_current', 'search', 'status']);
+    assert.match(catalog.body.result.tools.find(item => item.name === 'search').description, /DEV léxico/);
+    assert.match(catalog.body.result.tools.find(item => item.name === 'resolve_current').description, /DEV léxico/);
 
     const statusA = await call(handler, a, 'tools/call', { name: 'status', arguments: {} });
     const statusB = await call(handler, b, 'tools/call', { name: 'status', arguments: {} });
@@ -160,6 +162,10 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
       query: 'Chilango', memory_types: ['decision'], limit: 8,
     } })).body.result.structuredContent;
     assert.equal(filtered.hits.length, 0);
+    const after = (await call(handler, a, 'tools/call', { name: 'search', arguments: {
+      query: 'Chilango', occurred_after: '2027-01-01T00:00:00Z', limit: 8,
+    } })).body.result.structuredContent;
+    assert.equal(after.hits.length, 0);
     const misspelled = (await call(handler, a, 'tools/call', { name: 'search', arguments: {
       query: 'Chilangoo', limit: 8,
     } })).body.result;
@@ -227,6 +233,8 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     assert.equal(versions[0].version_no, 1);
     assert.equal(versions[0].prior_status, 'active');
     assert.match(versions[0].change_reason, /Matrix supersession: partial/);
+    assert.equal((await call(handler, a, 'tools/call', { name: 'fetch', arguments: { id: newId } })).body.result.structuredContent.memory.currentness,
+      'partially_replaced');
     const partialRetry = (await call(handler, a, 'tools/call', { name: 'supersede', arguments: partialArgs })).body.result;
     assert.equal(partialRetry.structuredContent.status, 'existing');
     assert.equal((await admin`select count(*)::int as n from public.memory_versions where owner_id=${owners[0]}::uuid and memory_node_id=${newId}::uuid`)[0].n, 1);
