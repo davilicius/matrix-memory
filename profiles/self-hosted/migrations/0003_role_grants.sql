@@ -7,6 +7,7 @@ revoke all on schema matrix_auth from public;
 revoke all on all tables in schema matrix_auth from public;
 
 grant usage on schema public to matrix_app_runtime, matrix_embedding_worker;
+grant usage on schema extensions to matrix_embedding_worker;
 grant usage on schema matrix_auth to matrix_auth_reader;
 grant select on all tables in schema matrix_auth to matrix_auth_reader;
 

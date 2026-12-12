@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
 import uuid
 
@@ -43,13 +44,15 @@ class PsqlContainer:
         if not CONTAINER.fullmatch(container):
             raise ValueError('invalid disposable container name')
         self.command = ['docker', 'exec', '-i', container, 'psql', '-X', '-q', '-A', '-t',
-                        '-v', 'ON_ERROR_STOP=1', '-U', 'matrix_dev_worker', '-d', 'matrix_dev']
+                        '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=terse',
+                        '-U', 'matrix_dev_worker', '-d', 'matrix_dev']
 
     def sql(self, statement):
         result = subprocess.run(self.command, input='set role matrix_embedding_worker;\n' + statement,
                                 text=True, capture_output=True, check=False)
         if result.returncode:
-            raise RuntimeError(f'psql failed ({result.returncode}); details kept in CI process')
+            detail = result.stderr.strip().splitlines()[-1][:240] if result.stderr.strip() else 'no detail'
+            raise RuntimeError(f'psql failed ({result.returncode}): {detail}')
         return result.stdout.strip()
 
     def claim(self, lease_seconds):
@@ -119,8 +122,9 @@ def main():
     for _ in range(args.max_jobs):
         try:
             status = process_one(db, profile['lease_seconds'])
-        except Exception:
+        except Exception as error:
             counts['retry'] += 1
+            print(f'synthetic worker retry: {type(error).__name__}: {error}', file=sys.stderr)
             continue
         counts[status] += 1
         if status == 'empty':
