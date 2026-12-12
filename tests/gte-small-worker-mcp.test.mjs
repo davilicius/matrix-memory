@@ -210,7 +210,7 @@ test('pinned DEV Python worker is exclusive vector source for MCP hybrid A/B', {
       'La decisión anterior de Proyecto Río programó el despliegue para el lunes.', 'Proyecto Río'));
     const fetchedOld = await call('a', 'fetch', { id: rioOld.memory_id });
     const rioNew = await call('a', 'supersede', { target_id: rioOld.memory_id,
-      expected_updated_at: new Date(fetchedOld.memory.updated_at).toISOString(),
+      expected_updated_at: fetchedOld.memory.updated_at,
       scope: 'full', reason: 'Se revisó la fecha de despliegue en la prueba sintética.',
       replacement: decision('gte-rio-new', 'Proyecto Río despliega el jueves',
         'La decisión vigente de Proyecto Río programó el despliegue para el jueves.', 'Proyecto Río') });
