@@ -7,7 +7,11 @@ const setup = await fetch(base + '/owner/setup', { method: 'POST',
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ email: 'synthetic-owner@example.invalid', firstName: 'Synthetic',
     lastName: 'Owner', password }) });
-if (!setup.ok) throw new Error(`synthetic_owner_setup_http_${setup.status}`);
+if (!setup.ok) {
+  const probes = await Promise.all(['/rest/settings', '/rest/login', '/healthz'].map(async path =>
+    `${path}:${(await fetch('http://127.0.0.1:5678' + path)).status}`));
+  throw new Error(`synthetic_owner_setup_http_${setup.status}; routes=${probes.join(',')}`);
+}
 const cookie = setup.headers.get('set-cookie')?.split(';')[0];
 if (!cookie?.startsWith('n8n-auth=')) throw new Error('synthetic_owner_cookie_missing');
 const headers = { cookie, 'content-type': 'application/json' };
