@@ -12,6 +12,7 @@ import pwd
 import shutil
 import subprocess
 import tempfile
+import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,18 +101,32 @@ def main():
         def concurrent(index):
             owner, expected = (OWNER_A, 'alpha') if index % 2 == 0 else (OWNER_B, 'beta')
             sql = (f"begin; set local matrix.owner='{owner}'; "
-                   "select marker from public.memory_nodes cross join (select pg_sleep(0.15)) as pause; commit;")
+                   "select marker from public.memory_nodes cross join (select pg_sleep(0.5)) as pause; commit;")
             if psql(sql, user='matrix_dev_runtime')[0] != expected:
                 raise RuntimeError('Concurrent owner isolation failed')
 
-        with ThreadPoolExecutor(max_workers=6) as executor:
-            list(executor.map(concurrent, range(12)))
+        with ThreadPoolExecutor(max_workers=12) as executor:
+            futures = [executor.submit(concurrent, index) for index in range(12)]
+            simultaneous = 0
+            for _ in range(20):
+                active = int(psql("select count(*) from pg_stat_activity "
+                                  "where datname='matrix_dev' and usename='matrix_dev_runtime' "
+                                  "and state='active' and query like '%pg_sleep(0.5)%'")[0])
+                simultaneous = max(simultaneous, active)
+                if simultaneous == 12:
+                    break
+                time.sleep(0.05)
+            for future in futures:
+                future.result()
+        if simultaneous < 2:
+            raise RuntimeError('No overlapping PostgreSQL sessions observed')
         report = {'postgres': '16', 'transport': 'private Unix socket; TCP disabled',
                   'migrations': ['0001_identity', '0002_owner_rls'],
                   'missing_baseline': 'rejected', 'auth_tables': 3, 'owner_policies': 11,
                   'forced_rls_tables': 11, 'no_context_rows': 0,
                   'owner_a_rows': 1, 'owner_b_rows': 1,
-                  'cross_owner_insert': 'denied', 'concurrent_requests': 12}
+                  'cross_owner_insert': 'denied', 'concurrent_requests': 12,
+                  'simultaneous_sessions_observed': simultaneous}
     finally:
         stopped = not started
         if started:

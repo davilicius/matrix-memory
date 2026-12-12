@@ -31,7 +31,8 @@ temporary cluster and private Unix socket, disables TCP, initializes an empty
 clearly marked **minimal synthetic** fixture and the RLS migration. The
 script checks three private authorization tables, eleven forced RLS tables,
 no-context denial, A/B separation, a denied cross-owner insert, transaction
-context reset, and twelve concurrent connections. It stops the temporary
+context reset, and twelve concurrent requests with measured session overlap.
+It stops the temporary
 cluster and removes its scratch directory before reporting success.
 
 `minimal-dev-baseline.sql` contains only the table and owner columns needed
