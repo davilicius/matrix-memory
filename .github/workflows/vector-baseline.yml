@@ -1,0 +1,16 @@
+name: Matrix disposable pgvector baseline
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vector-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: PostgreSQL 16 and pgvector 0.8.7 exact migration
+        run: bash tests/vector-baseline-ci.sh

@@ -1,16 +1,12 @@
 -- MATRIX-4 repository-derived TABLE baseline. Source mapping and hashes below.
 -- This is a new-install schema projection, not an attested live Supabase schema.
--- Requires pgvector and pg_trgm; no production source, data or secrets are read.
--- Apply after 0001_identity in an empty dedicated database only.
+-- Requires 0001_extensions (pgvector and pg_trgm) in this dedicated DB.
+-- No production source, data or secrets are read.
+-- Apply after 0001_identity and 0001_extensions in an empty dedicated DB.
 -- supabase/migrations/20260723234127_create_matrix_cognitive_core.sql sha256=fee044f0e17bf1e096f238ecc3e5ba14db8dd0862c5ee9f12cae2fe83f69dfd3
 -- supabase/migrations/20260818195341_matrix_embedding_pipeline_core.sql sha256=e6d9eb1163aceaef6c8eb1c0c12a6d3e8bfc74873f1648fb14fa60a129578d8f
 -- supabase/migrations/20260818200246_reconcile_matrix_remember_contract.sql sha256=930fcf05059bbd75a5d4ea060b8671a34525b41e58f78c76991be943a11f93c5
 -- supabase/migrations/20260818200648_matrix_sql_semantic_recall_adapter.sql sha256=ce135671e26d9de3f777cefe98bd77e15246a961614399bf114e35bb479b11a0
-create schema extensions;
-revoke all on schema extensions from public;
-create extension vector with schema extensions;
-create extension pg_trgm with schema extensions;
-
 create table public.profiles (
   id uuid primary key references matrix_auth.principals(owner_id) on delete cascade,
   display_name text,

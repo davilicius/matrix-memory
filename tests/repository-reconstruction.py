@@ -67,17 +67,18 @@ def main():
         file('profiles/self-hosted/migrations/0000_roles.sql', database='postgres')
         psql('create database matrix_dev owner matrix_owner;', database='postgres')
         psql('revoke all on database matrix_dev from public;')
-        file('profiles/self-hosted/migrations/0001_identity.sql', 'matrix_owner')
-
+        extensions = (ROOT / 'profiles/self-hosted/migrations/0001_extensions.sql').read_text()
         baseline = (ROOT / 'profiles/self-hosted/migrations/0002_repository_schema.sql').read_text()
         vector_available = Path('/usr/share/postgresql/16/extension/vector.control').is_file()
         if not vector_available:
-            baseline = baseline.replace('create extension vector with schema extensions;', '')
+            extensions = extensions.replace('create extension vector with schema extensions;', '')
             baseline = baseline.replace('extensions.vector(384)', 'real[]')
             baseline = re.sub(r'create index memory_nodes_embedding_hnsw_idx\s+on public\.memory_nodes using hnsw \(embedding extensions\.vector_cosine_ops\);',
                               '', baseline)
             if 'extensions.vector' in baseline or 'using hnsw' in baseline:
                 raise RuntimeError('Incomplete vector projection')
+        psql(extensions)
+        file('profiles/self-hosted/migrations/0001_identity.sql', 'matrix_owner')
         psql('set role matrix_owner;\n' + baseline)
         file('profiles/self-hosted/migrations/0002_owner_rls.sql', 'matrix_owner')
         file('profiles/self-hosted/migrations/0003_role_grants.sql', 'matrix_owner')

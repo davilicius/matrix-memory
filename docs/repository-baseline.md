@@ -6,6 +6,10 @@ database was read to produce it. The source is the already versioned SQL in
 `supabase/migrations/`; `supabase/production-history.json` records the applied
 history through November 2026, but explicitly says that history is not a
 portable fresh install.
+The manifest and `docs/production-sync-2026-11.md` match their blobs in
+historical main commit `0dc82e19d9d7f4b511ca8cbb7f54dc22046d1fff`
+byte for byte. That commit documents the import; it does not attest the
+current live schema.
 
 ## Source mapping
 
@@ -25,6 +29,9 @@ structural substitution is `auth.users(id)` →
 removing the dependency on Supabase Auth. The two relation guards also receive
 an empty `search_path` as a local hardening change.
 The derivation retains pgvector `vector(384)`, HNSW and pg_trgm declarations.
+Extension creation is a separate bootstrap step under the disposable database
+administrator because the non-login table owner need not hold extension
+installation privileges.
 It does not silently import the historical workers, cron jobs, Vault access,
 grants or RPC functions. `python3 -B scripts/build-self-hosted-baseline.py
 --check` fails if the committed projection differs from its source.
@@ -33,9 +40,11 @@ grants or RPC functions. `python3 -B scripts/build-self-hosted-baseline.py
 
 `0000_roles.sql` defines four separate NOLOGIN roles; a fresh dedicated
 database must then be created with `matrix_owner` as owner. In that empty
-database, apply `0001_identity.sql`, `0002_repository_schema.sql`,
-`0002_owner_rls.sql`, `0003_role_grants.sql` and
-`0004_embedding_queue.sql`, in that order. The role grants give the runtime
+database, apply `0001_extensions.sql` as its bootstrap administrator, then
+`0001_identity.sql`, `0002_repository_schema.sql`,
+`0002_owner_rls.sql`, `0003_role_grants.sql`,
+`0004_embedding_queue.sql` and the DEV-only `0005_synthetic_completion.sql`,
+in that order. The role grants give the runtime
 role memory access under FORCE RLS, the authorization role read access only to
 the private identity tables, and the worker role column-limited memory/cache
 access plus queue function access. The worker cannot read the queue table
@@ -55,6 +64,17 @@ index. The committed migration remains unchanged. The test output explicitly
 identifies this projection; it does not verify vector dimensions, operators,
 HNSW, embedding compatibility or full canonical reconstruction.
 
+The separate `vector-baseline` GitHub Actions job runs
+`tests/vector-baseline-ci.sh` against a PostgreSQL 16 / pgvector 0.8.7 image
+pinned by manifest digest. It uses a disposable tmpfs database with Docker
+networking disabled and no published ports. It applies the committed SQL
+**unchanged**, asserts `vector(384)` and HNSW, and creates three synthetic
+login identities only inside that container to test runtime, authorization
+and worker permissions. `matrix_owner` remains NOLOGIN. The test invokes the
+bounded synthetic Python worker and verifies memory and query vectors,
+retry and lease recovery. CI success demonstrates this exact disposable
+profile, not equivalence with the historical embedding model or live schema.
+
 ## Remaining source and functional gaps
 
 The historical SQL has Supabase-specific `auth.uid()`, API roles and
@@ -65,8 +85,11 @@ triggers. The eight MCP tools still use their synthetic backend tests; they
 have not been exercised against this projected PostgreSQL schema. The SQL
 queue is a bounded proposal with a lease and token fence. The sanitized
 `worker.example.toml` records the intended processing limits and is disabled.
-There is no local embedding model, Python worker, query-cache end-to-end test, restart
-test or production configuration. No sanitized n8n workflow is needed for
+`services/embeddings/worker.py` can be enabled only for the disposable CI
+container with an explicit synthetic flag. Its deterministic one-hot vector
+tests the queue and write path, not semantic equivalence. There is no pinned
+real embedding model, production worker configuration, OAuth integration or
+full canonical RPC coverage. No sanitized n8n workflow is needed for
 this database-local queue; no n8n workflow was changed or exported.
 
 The next source dependency is an **authorized, schema-only attestation of the
@@ -75,7 +98,8 @@ versions and any migration drift, or an equivalent reviewed, versioned clean
 install artifact. It must be obtained through a separately approved route;
 this work does not query or export Supabase production. A disposable
 PostgreSQL environment with pgvector is also required to execute the
-committed migration unchanged. Then adapt the remaining SQL functions to
-transaction-local owner context, implement and test the worker and model,
+committed migration unchanged; the pinned CI runner supplies one for this
+bounded trial. Then adapt the remaining SQL functions to
+transaction-local owner context, select and verify a pinned real model,
 and rerun the eight tools end to end before calling this an operational
 candidate. MATRIX-5 retains recovery and real-account approval gates.

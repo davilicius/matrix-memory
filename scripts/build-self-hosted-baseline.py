@@ -44,14 +44,10 @@ def render():
                               for p in (CORE, PIPELINE, REMEMBER, RECALL))
     return f'''-- MATRIX-4 repository-derived TABLE baseline. Source mapping and hashes below.
 -- This is a new-install schema projection, not an attested live Supabase schema.
--- Requires pgvector and pg_trgm; no production source, data or secrets are read.
--- Apply after 0001_identity in an empty dedicated database only.
+-- Requires 0001_extensions (pgvector and pg_trgm) in this dedicated DB.
+-- No production source, data or secrets are read.
+-- Apply after 0001_identity and 0001_extensions in an empty dedicated DB.
 {source_hashes}
-create schema extensions;
-revoke all on schema extensions from public;
-create extension vector with schema extensions;
-create extension pg_trgm with schema extensions;
-
 {core}
 
 {pipeline}

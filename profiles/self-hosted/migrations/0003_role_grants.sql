@@ -33,3 +33,9 @@ create policy matrix_worker_memory_permit on public.memory_nodes
   for all to matrix_embedding_worker using (true) with check (true);
 create policy matrix_worker_query_permit on public.matrix_recall_requests
   for all to matrix_embedding_worker using (true) with check (true);
+-- The non-login owner may run narrow SECURITY DEFINER completion functions
+-- under FORCE RLS only after setting a transaction-local owner context.
+create policy matrix_owner_memory_permit on public.memory_nodes
+  for all to matrix_owner using (true) with check (true);
+create policy matrix_owner_query_permit on public.matrix_recall_requests
+  for all to matrix_owner using (true) with check (true);
