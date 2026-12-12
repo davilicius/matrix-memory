@@ -64,7 +64,7 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
 
     const catalog = await call(handler, a, 'tools/list', {});
     assert.equal(catalog.status, 200);
-    assert.deepEqual(catalog.body.result.tools.map(item => item.name).sort(), ['fetch', 'list_recent', 'related', 'status']);
+    assert.deepEqual(catalog.body.result.tools.map(item => item.name).sort(), ['fetch', 'list_recent', 'related', 'resolve_current', 'search', 'status']);
 
     const statusA = await call(handler, a, 'tools/call', { name: 'status', arguments: {} });
     const statusB = await call(handler, b, 'tools/call', { name: 'status', arguments: {} });
@@ -72,7 +72,7 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     assert.equal(statusB.body.result.structuredContent.memories, 1);
     assert.equal(statusA.body.result.structuredContent.schema_version, null);
     assert.equal(statusA.body.result.structuredContent.canonical_contract, 'unverified');
-    assert.deepEqual(statusA.body.result.structuredContent.permissions.sort(), ['fetch', 'list_recent', 'related', 'status']);
+    assert.deepEqual(statusA.body.result.structuredContent.permissions.sort(), ['fetch', 'list_recent', 'related', 'resolve_current', 'search', 'status']);
 
     const listA = await call(handler, a, 'tools/call', { name: 'list_recent', arguments: { limit: 1 } });
     const first = listA.body.result.structuredContent;
@@ -109,7 +109,7 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
 
     await admin`update matrix_auth.grants set role='manager' where owner_id=${owners[0]}::uuid`;
     assert.deepEqual((await call(handler, a, 'tools/list', {})).body.result.tools.map(item => item.name).sort(),
-      ['fetch', 'list_recent', 'related', 'remember', 'status', 'supersede']);
+      ['fetch', 'list_recent', 'related', 'remember', 'resolve_current', 'search', 'status', 'supersede']);
     const replacement = (event_key, title, relations = []) => ({
       event_key, memory_type: 'fact', title, content: 'Synthetic content for ' + title,
       source: { type: 'note', title: 'Synthetic source' }, relations,
@@ -130,6 +130,57 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     assert.ok(related.structuredContent.memories.some(item => item.node_id === newId || item.id === newId));
     assert.ok(related.structuredContent.direct_relations.some(item => item.source_node_id === newId && item.target_node_id === idA));
     assert.equal((await call(handler, b, 'tools/call', { name: 'related', arguments: { id: newId } })).body.result.isError, true);
+    const hopTwo = (await call(handler, a, 'tools/call', { name: 'remember', arguments:
+      replacement('synthetic:a:hop2', 'Second hop', [{ target_node_id: newId, type: 'related_to' }]) })).body.result;
+    assert.equal(hopTwo.isError, undefined, JSON.stringify(hopTwo));
+    const hopTwoId = hopTwo.structuredContent.memory_id;
+    const oneHop = (await call(handler, a, 'tools/call', { name: 'related', arguments: { id: idA, hops: 1 } })).body.result.structuredContent;
+    const twoHops = (await call(handler, a, 'tools/call', { name: 'related', arguments: { id: idA, hops: 2 } })).body.result.structuredContent;
+    assert.ok(!oneHop.memories.some(item => item.node_id === hopTwoId || item.id === hopTwoId));
+    assert.ok(twoHops.memories.some(item => item.node_id === hopTwoId || item.id === hopTwoId));
+    assert.equal((await call(handler, b, 'tools/call', { name: 'related', arguments: { id: hopTwoId, hops: 2 } })).body.result.isError, true);
+
+    const spanish = (await call(handler, a, 'tools/call', { name: 'remember', arguments: {
+      ...replacement('synthetic:a:spanish', 'Proyecto Chilango documentación'),
+      content: 'Decisión documentada del proyecto Chilango para pruebas sintéticas.',
+      entities: [{ kind: 'project', name: 'Proyecto Chilango' }],
+      occurred_at: '2026-01-20T12:00:00Z',
+    } })).body.result;
+    assert.equal(spanish.isError, undefined, JSON.stringify(spanish));
+    const spanishId = spanish.structuredContent.memory_id;
+    const lexical = (await call(handler, a, 'tools/call', { name: 'search', arguments: {
+      query: 'proyecto Chilango', limit: 8, hops: 1,
+    } })).body.result;
+    assert.equal(lexical.isError, undefined, JSON.stringify(lexical));
+    assert.equal(lexical.structuredContent.mode, 'text_fallback');
+    assert.equal(lexical.structuredContent.semantic, false);
+    assert.equal(lexical.structuredContent.semantic_equivalence, 'unverified');
+    assert.ok(lexical.structuredContent.hits.some(item => item.id === spanishId));
+    const filtered = (await call(handler, a, 'tools/call', { name: 'search', arguments: {
+      query: 'Chilango', memory_types: ['decision'], limit: 8,
+    } })).body.result.structuredContent;
+    assert.equal(filtered.hits.length, 0);
+    const misspelled = (await call(handler, a, 'tools/call', { name: 'search', arguments: {
+      query: 'Chilagno', limit: 8,
+    } })).body.result;
+    assert.equal(misspelled.isError, undefined, JSON.stringify(misspelled));
+    assert.equal(misspelled.structuredContent.hits.length, 0);
+    assert.ok(misspelled.structuredContent.spelling_candidates.some(item => item.id === spanishId));
+    const current = (await call(handler, a, 'tools/call', { name: 'resolve_current', arguments: {
+      query: 'Proyecto Chilango', limit: 8,
+    } })).body.result;
+    assert.equal(current.isError, undefined, JSON.stringify(current));
+    assert.equal(current.structuredContent.mode, 'text_fallback');
+    assert.equal(current.structuredContent.degradation, 'lexical_dev_only');
+    assert.ok(current.structuredContent.recent_topic_candidates.some(item => item.id === spanishId));
+    const noCrossSearch = (await call(handler, b, 'tools/call', { name: 'search', arguments: {
+      query: 'Chilango', limit: 8,
+    } })).body.result.structuredContent;
+    assert.equal(noCrossSearch.hits.length, 0);
+    assert.equal(noCrossSearch.spelling_candidates.length, 0);
+    assert.equal((await call(handler, b, 'tools/call', { name: 'resolve_current', arguments: {
+      query: 'Proyecto Chilango', limit: 8,
+    } })).body.result.structuredContent.recent_topic_candidates.length, 0);
 
     await admin`update matrix_auth.grants set role='manager' where owner_id=${owners[1]}::uuid`;
     const crossArgs = replacement('synthetic:b:cross', 'Cross account attempt',
@@ -161,6 +212,22 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     assert.equal((await admin`select lifecycle_status from public.memory_nodes where id=${idA}::uuid`)[0].lifecycle_status, 'superseded');
     assert.equal((await admin`select count(*)::int as n from public.memory_edges where owner_id=${owners[0]}::uuid and target_node_id=${idA}::uuid and relation_type='supersedes'`)[0].n, 1);
     assert.equal((await admin`select count(*)::int as n from public.memory_versions where owner_id=${owners[0]}::uuid and memory_node_id=${idA}::uuid`)[0].n, 1);
+    const partialTarget = (await call(handler, a, 'tools/call', { name: 'fetch', arguments: { id: newId } })).body.result.structuredContent.memory;
+    const partialArgs = { target_id: newId, expected_updated_at: partialTarget.updated_at, scope: 'partial',
+      reason: 'Synthetic limited correction', replacement: replacement('synthetic:a:partial', 'A partial correction') };
+    const partial = (await call(handler, a, 'tools/call', { name: 'supersede', arguments: partialArgs })).body.result;
+    assert.equal(partial.isError, undefined, JSON.stringify(partial));
+    assert.equal(partial.structuredContent.scope, 'partial');
+    assert.equal((await admin`select lifecycle_status from public.memory_nodes where id=${newId}::uuid`)[0].lifecycle_status, 'active');
+    const versions = await admin`select version_no,snapshot->>'lifecycle_status' as prior_status,change_reason
+      from public.memory_versions where owner_id=${owners[0]}::uuid and memory_node_id=${newId}::uuid`;
+    assert.equal(versions.length, 1);
+    assert.equal(versions[0].version_no, 1);
+    assert.equal(versions[0].prior_status, 'active');
+    assert.match(versions[0].change_reason, /Matrix supersession: partial/);
+    const partialRetry = (await call(handler, a, 'tools/call', { name: 'supersede', arguments: partialArgs })).body.result;
+    assert.equal(partialRetry.structuredContent.status, 'existing');
+    assert.equal((await admin`select count(*)::int as n from public.memory_versions where owner_id=${owners[0]}::uuid and memory_node_id=${newId}::uuid`)[0].n, 1);
     const stale = (await call(handler, a, 'tools/call', { name: 'supersede', arguments: {
       ...supersedeArgs, replacement: replacement('synthetic:a:stale', 'A stale correction'),
     } })).body.result;
@@ -174,7 +241,7 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     assert.equal((await call(handler, b, 'tools/call', { name: 'status', arguments: {} })).status, 403);
     assert.equal((await call(handler, token('a', 'session-0', { aud: 'https://wrong.invalid' }),
       'tools/call', { name: 'status', arguments: {} })).status, 401);
-    console.log('MCP repository projection PASS: catalog 6/8, related, idempotent atomic writes, two owners, FORCE RLS, revocation');
+    console.log('MCP repository projection PASS: catalog 8/8 DEV lexical, two-hop related, partial archive, idempotent writes, spelling, temporal, two owners, FORCE RLS');
   } finally {
     await Promise.allSettled([app.close(), auth.end(), admin.end()]);
   }

@@ -74,13 +74,21 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
           }
           return {status:items.length?'supplemented':'no_match_in_recent_pool',items,topics:scopes.map(s=>({term:s.term,basis:s.basis})),pool_scanned:Math.min(rows.length,200),pool_truncated:rows.length>200,catalog_truncated:entities.length>500,coverage:'bounded_recent_topic_evidence_not_latest_state_guarantee'};
         }),enrich);
-      return {...currentContext(baseline),spelling_candidates:baseline.spelling_candidates,spelling_successor_candidates:baseline.spelling_successor_candidates,spelling_context:baseline.spelling_context,recent_topic_candidates:recent.items,
+      return {...currentContext(baseline),...(schemaProfile==='repository_projection'?{semantic_equivalence:'unverified',degradation:'lexical_dev_only'}:{}),spelling_candidates:baseline.spelling_candidates,spelling_successor_candidates:baseline.spelling_successor_candidates,spelling_context:baseline.spelling_context,recent_topic_candidates:recent.items,
         recent_successor_candidates:recent.successor_candidates||[],
         recent_context:{...recent,items:undefined,successor_candidates:undefined},
         notice:'Candidatos y evidencia reciente del tema; revisar fuentes, fechas, sustituciones y contradicciones. La fecha de guardado no acredita vigencia y la búsqueda no es exhaustiva.'};
     },
     async search(args){
       const payload={...args,owner_id:OWNER,channel:'matrix-mcp'};
+      if(schemaProfile==='repository_projection'){
+        // DEV lexical path: the hosted semantic RPC also enqueues into a
+        // private pgmq pipeline absent from this projection. Do not poll it or
+        // treat deterministic worker vectors as model-equivalent embeddings.
+        const r=await tx(async q=>(await q`select public.matrix_recall(${q.json({...payload,channel:'matrix-mcp-dev-lexical'})}::jsonb) as result`)[0].result);
+        return await finishSearch({...r,mode:'text_fallback',semantic_equivalence:'unverified',
+          notice:'Perfil DEV léxico: FTS español y evidencia ortográfica acotada; sin búsqueda semántica ni híbrida equivalente.'},args);
+      }
       for(let attempt=0;attempt<4;attempt++){
         const r=await tx(async q=>(await q`select public.matrix_semantic_recall(${q.json(payload)}::jsonb) as result`)[0].result);
         if(r.status==='ready')return await finishSearch({...r.result,mode:'hybrid'},args);

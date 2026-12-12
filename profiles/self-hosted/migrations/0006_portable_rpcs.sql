@@ -1,10 +1,12 @@
--- Generated from four pinned, public, versioned SQL sources by scripts/build-portable-rpcs.py.
+-- Generated from five pinned, public, versioned SQL sources by scripts/build-portable-rpcs.py.
 
 -- DEV projection only: auth.uid() -> transaction-local matrix.owner (never a client payload).
 
--- archive_memory_version SECURITY DEFINER -> INVOKER, search_path public -> empty
+-- archive_memory_version now derives from the later INVOKER source.
 
--- to preserve FORCE RLS. memory_context search_path public -> empty.
+-- Its DEV trigger runs on every update; the source function filters substantive changes.
+
+-- memory_context search_path public -> empty.
 
 -- No historical migration is replayed wholesale. No production catalog definition is embedded.
 
@@ -39,35 +41,35 @@ create trigger memory_nodes_set_updated_at before update on public.memory_nodes
 for each row execute function public.set_memory_node_updated_at();
 
 create or replace function public.archive_memory_version()
-returns trigger
-language plpgsql
-security invoker
-set search_path = ''
-as $$
-declare
-  next_version integer;
+returns trigger language plpgsql security invoker set search_path = '' as $m$
+declare next_version integer; substantive_change boolean;
 begin
-  select coalesce(max(version_no), 0) + 1
-    into next_version
-  from public.memory_versions
-  where memory_node_id = old.id;
-
-  insert into public.memory_versions (
-    owner_id, memory_node_id, version_no, snapshot, change_reason
-  )
-  values (
-    old.owner_id,
-    old.id,
-    next_version,
-    to_jsonb(old) - 'fts' - 'embedding',
-    coalesce(current_setting('app.change_reason', true), 'Actualización de memoria')
+  substantive_change := row(
+    old.event_key,old.memory_type,old.title,old.content,old.summary,old.occurred_at,
+    old.ended_at,old.valid_from,old.valid_to,old.place_text,old.importance,
+    old.emotional_intensity,old.emotional_valence,old.confidence,old.truth_status,
+    old.lifecycle_status,old.access_level,old.source_id,old.life_period_id,old.parent_id,old.metadata
+  ) is distinct from row(
+    new.event_key,new.memory_type,new.title,new.content,new.summary,new.occurred_at,
+    new.ended_at,new.valid_from,new.valid_to,new.place_text,new.importance,
+    new.emotional_intensity,new.emotional_valence,new.confidence,new.truth_status,
+    new.lifecycle_status,new.access_level,new.source_id,new.life_period_id,new.parent_id,new.metadata
+  );
+  if not substantive_change then return new; end if;
+  select coalesce(max(mv.version_no),0)+1 into next_version
+  from public.memory_versions mv where mv.memory_node_id=old.id;
+  insert into public.memory_versions(owner_id,memory_node_id,version_no,snapshot,change_reason)
+  values(
+    old.owner_id,old.id,next_version,
+    to_jsonb(old)-'fts'-'embedding'-'embedding_status'-'embedding_input_hash'
+      -'embedding_updated_at'-'embedding_error'-'recall_count'-'last_recalled_at'-'updated_at',
+    coalesce(current_setting('app.change_reason',true),'Actualización de memoria')
   );
   return new;
-end;
-$$;
+end $m$;
 
 create trigger memory_nodes_archive_version before update on public.memory_nodes
-for each row when (old.title is distinct from new.title or old.content is distinct from new.content or old.summary is distinct from new.summary or old.memory_type is distinct from new.memory_type or old.truth_status is distinct from new.truth_status or old.lifecycle_status is distinct from new.lifecycle_status or old.occurred_at is distinct from new.occurred_at or old.valid_from is distinct from new.valid_from or old.valid_to is distinct from new.valid_to) execute function public.archive_memory_version();
+for each row execute function public.archive_memory_version();
 
 create or replace function public.memory_context(
   p_seed_ids uuid[],

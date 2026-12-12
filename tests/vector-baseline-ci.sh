@@ -50,6 +50,7 @@ cat profiles/self-hosted/migrations/0001_extensions.sql | sql
 test "$(printf "select extversion from pg_extension where extname='vector';" | sql)" = "$vector_version"
 python3 -B scripts/build-self-hosted-baseline.py --check
 python3 -B scripts/build-portable-rpcs.py --check
+python3 -B scripts/build-portable-recall.py --check
 as_owner profiles/self-hosted/migrations/0001_identity.sql
 as_owner profiles/self-hosted/migrations/0002_repository_schema.sql
 as_owner profiles/self-hosted/migrations/0002_owner_rls.sql
@@ -57,6 +58,7 @@ as_owner profiles/self-hosted/migrations/0003_role_grants.sql
 as_owner profiles/self-hosted/migrations/0004_embedding_queue.sql
 as_owner profiles/self-hosted/migrations/0005_synthetic_completion.sql
 as_owner profiles/self-hosted/migrations/0006_portable_rpcs.sql
+as_owner profiles/self-hosted/migrations/0007_portable_recall.sql
 
 # Inspect only definitions created from public repository SQL inside this
 # discarded database. Emit booleans, never function text or catalog hashes.
