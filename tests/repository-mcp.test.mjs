@@ -161,7 +161,7 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     } })).body.result.structuredContent;
     assert.equal(filtered.hits.length, 0);
     const misspelled = (await call(handler, a, 'tools/call', { name: 'search', arguments: {
-      query: 'Chilagno', limit: 8,
+      query: 'Chilangoo', limit: 8,
     } })).body.result;
     assert.equal(misspelled.isError, undefined, JSON.stringify(misspelled));
     assert.equal(misspelled.structuredContent.hits.length, 0);
