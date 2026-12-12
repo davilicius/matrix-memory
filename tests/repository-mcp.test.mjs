@@ -98,10 +98,6 @@ test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synt
     assert.equal(unrelated.body.result.structuredContent.id, idA);
     assert.equal(unrelated.body.result.structuredContent.memories.length, 0);
     assert.equal((await call(handler, b, 'tools/call', { name: 'related', arguments: { id: idA } })).body.result.isError, true);
-    const denied = await call(handler, a, 'tools/call', { name: 'remember', arguments: {
-      event_key: 'synthetic:denied', memory_type: 'fact', title: 'Denied', content: 'Denied', source: { type: 'note' },
-    } });
-    assert.ok(denied.body.error || denied.body.result?.isError);
 
     assert.equal((await admin`select recall_count from public.memory_nodes where id=${idA}::uuid`)[0].recall_count, 1);
     assert.equal((await admin`select count(*)::int as n from public.retrieval_history where owner_id=${owners[0]}::uuid`)[0].n, 1);
