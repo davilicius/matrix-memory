@@ -5,7 +5,8 @@ test "${GITHUB_ACTIONS:-}" = true
 test -n "${RUNNER_TEMP:-}"
 image='docker.n8n.io/n8nio/n8n@sha256:9cb60554716a0ab11a966e79ed65171e1bbf00b6d262ba12aa119bba22eb6000'
 name="matrix4-n8n-preflight-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
+pg_name="matrix4-n8n-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+cleanup() { docker rm -f "$name" "$pg_name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker pull --quiet "$image" >/dev/null
 test "$(docker image inspect "$image" --format '{{.Id}}' | cut -c1-7)" = sha256:
@@ -28,4 +29,30 @@ done
 test "$health" = 1
 test "$(docker inspect "$name" --format '{{.HostConfig.NetworkMode}}')" = none
 test "$(docker inspect "$name" --format '{{json .HostConfig.PortBindings}}')" = null
-printf '%s\n' 'N8N_PREFLIGHT_DEV version=2.29.10 digest_pinned=true health=true network=none ports=none config=ephemeral oauth_flow=not_proven'
+docker run --detach --rm --network none --name "$pg_name" \
+  --memory 512m --cpus 1 --pids-limit 128 \
+  --tmpfs /var/lib/postgresql/data:rw,size=256m \
+  -e POSTGRES_HOST_AUTH_METHOD=trust \
+  pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f \
+  -c listen_addresses='' >/dev/null
+for _ in $(seq 1 30); do
+  if docker exec "$pg_name" pg_isready -q -U postgres; then break; fi
+  sleep 1
+done
+docker exec "$pg_name" pg_isready -q -U postgres
+docker exec -i "$pg_name" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'
+create role matrix_dev_app login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+create role matrix_owner nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+create database matrix_dev owner matrix_owner;
+create database unrelated_dev;
+revoke all on database matrix_dev from public;
+revoke all on database unrelated_dev from public;
+grant connect on database matrix_dev to matrix_dev_app;
+SQL
+test "$(docker exec "$pg_name" psql -X -A -t -v ON_ERROR_STOP=1 -U matrix_dev_app -d matrix_dev -c 'select current_user')" = matrix_dev_app
+if docker exec "$pg_name" psql -X -q -v ON_ERROR_STOP=1 -U matrix_dev_app -d unrelated_dev -c 'select 1' >/dev/null 2>&1; then
+  echo 'unexpected unrelated_dev CONNECT' >&2
+  exit 1
+fi
+test "$(docker exec "$pg_name" psql -X -A -t -v ON_ERROR_STOP=1 -U postgres -d postgres -c "select rolcanlogin from pg_roles where rolname='matrix_owner'")" = f
+printf '%s\n' 'N8N_PREFLIGHT_DEV version=2.29.10 digest_pinned=true health=true network=none ports=none config=ephemeral oauth_flow=not_proven matrix_login=true unrelated_connect=denied owner_nologin=true'
