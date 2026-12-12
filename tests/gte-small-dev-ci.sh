@@ -59,4 +59,5 @@ SQL
 test "$(printf "select extversion from pg_extension where extname='vector';" | sql)" = '0.8.7'
 test "$(printf "select rolcanlogin from pg_roles where rolname='matrix_owner';" | sql)" = f
 node --test tests/gte-small-worker-mcp.test.mjs
-echo 'pinned ONNX worker/MCP/queue Spanish DEV integration PASS; disposable container removed'
+node --test tests/dev-es-executable.test.mjs
+echo 'pinned ONNX worker/MCP/queue and executable Spanish DEV integration PASS; disposable container removed'
