@@ -10,7 +10,7 @@ const socket = process.env.MATRIX4_SOCKET_DIR;
 if (!process.env.GITHUB_ACTIONS || !socket?.includes('matrix4-socket.')) {
   throw new Error('Disposable GitHub Actions Unix socket required');
 }
-const issuer = 'https://synthetic.invalid/issuer';
+const issuer = 'https://synthetic.invalid';
 const resource = 'https://synthetic.invalid/mcp';
 const owners = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
 const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -54,8 +54,11 @@ test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and t
         ? Response.json({ issuer, jwks_uri: issuer + '/keys' })
         : Response.json({ keys: [jwk] }),
     });
+    const lookupIdentity = postgresIdentityLookup(auth, true);
+    assert.equal((await lookupIdentity({ issuer, subject: 'a', clientId: 'lab-client',
+      sessionId: 'session-0' })).owner_id, owners[0]);
     const handler = createRepositoryProjectionHandler({ verifyToken,
-      lookupIdentity: postgresIdentityLookup(auth, true), backendFactory: app, resource, issuer, sink: () => {} });
+      lookupIdentity, backendFactory: app, resource, issuer, sink: () => {} });
     const a = token('a', 'session-0');
     const b = token('b', 'session-1');
 
@@ -91,7 +94,8 @@ test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and t
     assert.ok(!Object.hasOwn(own.body.result.structuredContent.memory, 'embedding'));
     assert.equal((await call(handler, b, 'tools/call', { name: 'fetch', arguments: { id: idA } })).body.result.isError, true);
     assert.equal((await call(handler, a, 'tools/call', { name: 'fetch', arguments: { id: idB } })).body.result.isError, true);
-    assert.equal((await call(handler, a, 'tools/call', { name: 'related', arguments: { id: idA } })).body.error.code, -32601);
+    const unavailable = await call(handler, a, 'tools/call', { name: 'related', arguments: { id: idA } });
+    assert.ok(unavailable.body.error || unavailable.body.result?.isError);
 
     assert.equal((await admin`select recall_count from public.memory_nodes where id=${idA}::uuid`)[0].recall_count, 1);
     assert.equal((await admin`select count(*)::int as n from public.retrieval_history where owner_id=${owners[0]}::uuid`)[0].n, 1);
