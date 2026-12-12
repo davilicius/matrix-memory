@@ -40,7 +40,10 @@ test "$(docker inspect "$name" --format '{{.HostConfig.NetworkMode}}')" = none
 stage=n8n_ports
 test -z "$(docker port "$name")"
 stage=workflow_import
-docker exec "$name" n8n import:workflow --input=/tmp/matrix-preflight.json >/dev/null
+if ! docker exec "$name" n8n import:workflow --input=/tmp/matrix-preflight.json >"$RUNNER_TEMP/n8n-import.log" 2>&1; then
+  sed -n '/[Ee]rror\|[Ff]ail\|[Ii]mport\|[Ww]orkflow/p' "$RUNNER_TEMP/n8n-import.log" | tail -12
+  exit 1
+fi
 stage=pg_start
 docker run --detach --rm --network none --name "$pg_name" \
   --memory 512m --cpus 1 --pids-limit 128 \
