@@ -33,7 +33,7 @@ async function call(handler, bearer, method, params) {
 }
 
 test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and two synthetic identities', { timeout: 30000 }, async () => {
-  const options = { path: socket, prepare: false, max: 4, connect_timeout: 5 };
+  const options = { path: socket + '/.s.PGSQL.5432', prepare: false, max: 4, connect_timeout: 5 };
   const admin = postgres('postgres://postgres@localhost/matrix_dev', options);
   const auth = postgres('postgres://matrix_dev_auth@localhost/matrix_dev', { ...options, max: 2 });
   const app = makeRepositoryProjectionFactory('postgres://matrix_dev_app@localhost/matrix_dev', options);
