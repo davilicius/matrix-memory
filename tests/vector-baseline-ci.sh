@@ -5,8 +5,13 @@ test "${GITHUB_ACTIONS:-}" = true
 command -v docker >/dev/null
 cd "$(dirname "$0")/.."
 
-# pgvector 0.8.7 / PostgreSQL 16 Bookworm, Docker Hub manifest digest.
-image='pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f'
+# Both PostgreSQL 16 images are pinned Docker Hub manifest digests. The 0.8.2
+# variant is an independent manual comparison, never the default PR gate.
+case "${MATRIX4_VECTOR_VARIANT:-087}" in
+  087) image='pgvector/pgvector@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f'; vector_version='0.8.7' ;;
+  082) image='pgvector/pgvector@sha256:00ba258a66dac104fd5171074a0084462a64a1369d8513f3d0a634e2f24d15bc'; vector_version='0.8.2' ;;
+  *) echo 'Unsupported fixed pgvector variant' >&2; exit 2 ;;
+esac
 container="matrix4-vector-${GITHUB_RUN_ID:-dev}-${GITHUB_RUN_ATTEMPT:-1}"
 socket_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/matrix4-socket.XXXXXX")"
 chmod 0777 "$socket_dir"
@@ -42,7 +47,7 @@ cat profiles/self-hosted/migrations/0000_roles.sql | sql postgres
 printf 'create database matrix_dev owner matrix_owner;\n' | sql postgres
 printf 'revoke all on database matrix_dev from public;\n' | sql
 cat profiles/self-hosted/migrations/0001_extensions.sql | sql
-test "$(printf "select extversion from pg_extension where extname='vector';" | sql)" = '0.8.7'
+test "$(printf "select extversion from pg_extension where extname='vector';" | sql)" = "$vector_version"
 as_owner profiles/self-hosted/migrations/0001_identity.sql
 as_owner profiles/self-hosted/migrations/0002_repository_schema.sql
 as_owner profiles/self-hosted/migrations/0002_owner_rls.sql
@@ -100,4 +105,4 @@ python3 -B services/embeddings/worker.py --synthetic-dev --ci-container "$contai
 test "$(printf "select state,attempts from matrix_jobs.embedding_jobs where id=%s;" "$stale_lease" | sql)" = 'done|2'
 test "$(printf "select count(*) from public.memory_nodes where embedding_status='ready' and extensions.vector_dims(embedding)=384;" | sql)" = 3
 MATRIX4_SOCKET_DIR="$socket_dir" node --test tests/repository-mcp.test.mjs
-echo 'exact-vector baseline and synthetic worker: PostgreSQL 16, pgvector 0.8.7, vector(384), HNSW, lab roles, retry and lease recovery PASS; container discarded'
+echo "exact-vector baseline and synthetic worker: PostgreSQL 16, pgvector $vector_version, vector(384), HNSW, lab roles, retry and lease recovery PASS; container discarded"
