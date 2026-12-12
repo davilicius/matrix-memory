@@ -22,6 +22,21 @@ configure the installed Node server or worker. A query or index without a
 compatible ready vector gives labelled `text_fallback`. Ranking disagreement
 never silently switches to text.
 
+The candidate's **language profile is `es`**. Its embedding space is the
+disposable DEV database's `vector(384)` column and query cache, labelled by
+the exact stored model string
+`Supabase/gte-small@93b36ff09519291b77d6000d2e86bd8565378086`.
+The input recipe is `title`, `summary`, `content`, `place_text` joined with two
+newlines for memory, and the original query text for queries. The pinned
+runtime uses local ONNX FP32, tokenizer files checked by size/SHA-256, mean
+pooling, L2 normalization and explicit truncation at 512 tokens; GTE uses no
+query or passage prefix. Recall uses pgvector cosine, Spanish FTS, the
+versioned RRF weights and separate spelling evidence. Owner, model revision
+and input hash are checked before using a vector. The language label does not
+make the English-focused model Spanish-trained. A future language or recipe
+change requires a separately labelled and indexed embedding generation; this
+profile does not switch languages or search across them.
+
 `resolve_current` now keeps an explicitly contradicted active memory in
 `needs_review` with `currentness: conflicted_candidate`; it does not place that
 memory in `current_candidates`. `conflicts` retains both references. This is

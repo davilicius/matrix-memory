@@ -73,6 +73,8 @@ test('pinned DEV Python worker is exclusive vector source for MCP hybrid A/B', {
     const pendingB = await call('b', 'search', { query, limit: 3, hops: 0 });
     assert.equal(pendingA.mode, 'text_fallback');
     assert.equal(pendingB.mode, 'text_fallback');
+    assert.equal(pendingA.language_profile, 'es');
+    assert.equal(pendingA.dev_model, pinned);
     assert.equal(pendingA.degradation, 'pinned_dev_queue_not_ready');
     assert.equal(pendingA.hits.length, 0, 'paraphrase must not rely on exact FTS tokens');
 
@@ -91,6 +93,8 @@ test('pinned DEV Python worker is exclusive vector source for MCP hybrid A/B', {
     ]);
     assert.equal(hybridA.mode, 'hybrid_dev_pinned');
     assert.equal(hybridB.mode, 'hybrid_dev_pinned');
+    assert.equal(hybridA.language_profile, 'es');
+    assert.equal(hybridA.dev_model, pinned);
     assert.equal(hybridA.hits[0].id, aCar.memory_id, 'Spanish paraphrase ranks related memory first');
     assert.ok(hybridA.hits.every(hit => [aCar.memory_id, aPlant.memory_id, aOps.memory_id, aDate.memory_id].includes(hit.id)));
     assert.deepEqual(hybridB.hits.map(hit => hit.id), [bCar.memory_id]);
@@ -244,6 +248,8 @@ test('pinned DEV Python worker is exclusive vector source for MCP hybrid A/B', {
       { query: corpus.cases.find(item => item.id === 'opposed_rules').query,
         topic: 'Proyecto Aurora', limit: 15 });
     assert.equal(opposed.mode, 'hybrid_dev_pinned');
+    assert.equal(opposed.language_profile, 'es');
+    assert.equal(opposed.dev_model, pinned);
     assert.equal(opposed.retrieval_coverage, 'complete');
     assert.ok(opposed.conflicts.some(row => row.id === auroraAllow.memory_id));
     assert.ok(opposed.conflicts.some(row => row.id === auroraDeny.memory_id));

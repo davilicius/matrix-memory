@@ -4,6 +4,7 @@ import { VERSION, type Backend } from './core.ts';
 import { addSpelling } from './spelling.ts';
 import { loadSpelling } from './spelling-db.ts';
 import { topicScopes, selectRecentTopics, resolveWithRecent } from './current-topic.ts';
+const PINNED_DEV_MODEL='Supabase/gte-small@93b36ff09519291b77d6000d2e86bd8565378086';
 
 export function makeBackendFactory(databaseUrl:string,maxConnections=4,databaseRole:'authenticated'|'matrix_app_runtime'='authenticated',schemaProfile:'canonical'|'repository_projection'|'repository_pinned_dev'='canonical',connectionOptions:any={}) {
   const sharedSql=postgres(databaseUrl,{...connectionOptions,prepare:false,max:maxConnections,idle_timeout:10,connect_timeout:10,max_lifetime:60});
@@ -80,7 +81,7 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
           }
           return {status:items.length?'supplemented':'no_match_in_recent_pool',items,topics:scopes.map(s=>({term:s.term,basis:s.basis})),pool_scanned:Math.min(rows.length,200),pool_truncated:rows.length>200,catalog_truncated:entities.length>500,coverage:'bounded_recent_topic_evidence_not_latest_state_guarantee'};
         }),enrich);
-      return {...currentContext(baseline),...(schemaProfile==='repository_projection'?{semantic_equivalence:'unverified',degradation:'lexical_dev_only'}:schemaProfile==='repository_pinned_dev'?{semantic_equivalence:'unverified',dev_model:'pinned_public_onnx'}:{}),spelling_candidates:baseline.spelling_candidates,spelling_successor_candidates:baseline.spelling_successor_candidates,spelling_context:baseline.spelling_context,recent_topic_candidates:recent.items,
+      return {...currentContext(baseline),...(schemaProfile==='repository_projection'?{semantic_equivalence:'unverified',degradation:'lexical_dev_only'}:schemaProfile==='repository_pinned_dev'?{semantic_equivalence:'unverified',language_profile:'es',dev_model:PINNED_DEV_MODEL}:{}),spelling_candidates:baseline.spelling_candidates,spelling_successor_candidates:baseline.spelling_successor_candidates,spelling_context:baseline.spelling_context,recent_topic_candidates:recent.items,
         recent_successor_candidates:recent.successor_candidates||[],
         recent_context:{...recent,items:undefined,successor_candidates:undefined},
         notice:'Candidatos y evidencia reciente del tema; revisar fuentes, fechas, sustituciones y contradicciones. La fecha de guardado no acredita vigencia y la búsqueda no es exhaustiva.'};
@@ -88,7 +89,7 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
     async search(args){
       const payload={...args,owner_id:OWNER,channel:'matrix-mcp'};
       if(schemaProfile==='repository_pinned_dev'){
-        const pinned='Supabase/gte-small@93b36ff09519291b77d6000d2e86bd8565378086';
+        const pinned=PINNED_DEV_MODEL;
         // Queue the query once per owner/text. A different model generation
         // never shares its vector with this DEV space.
         await tx(async q=>{
@@ -127,7 +128,7 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
             return {memory,request};
           },'isolation level repeatable read');
           if(state.ready){
-            return await finishSearch({...state.result,mode:'hybrid_dev_pinned',semantic_equivalence:'unverified',
+            return await finishSearch({...state.result,mode:'hybrid_dev_pinned',language_profile:'es',semantic_equivalence:'unverified',
               dev_model:pinned,coverage:state.pending>0?'partial':'complete',pending_memories:state.pending,
               notice:state.pending>0
                 ? 'Cobertura vectorial parcial DEV: recuerdos pendientes sólo participan por FTS; sin paridad alojada.'
@@ -138,7 +139,7 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
           if(attempt<11)await new Promise(r=>setTimeout(r,250));
         }
         const r=await tx(async q=>(await q`select public.matrix_recall(${q.json({...payload,channel:'matrix-mcp-dev-queue-fallback'})}::jsonb) as result`)[0].result);
-        return await finishSearch({...r,mode:'text_fallback',semantic_equivalence:'unverified',
+        return await finishSearch({...r,mode:'text_fallback',language_profile:'es',dev_model:pinned,semantic_equivalence:'unverified',
           degradation:'pinned_dev_queue_not_ready',notice:'Cola o modelo DEV no listo; esta consulta usó sólo FTS español.'},args);
       }
       if(schemaProfile==='repository_projection'){
@@ -203,7 +204,7 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
     async status(){return await tx(async q=>{
       const info=schemaProfile==='canonical'?(await q`select public.matrix_schema_info() as contract`)[0].contract:{schema_version:null};
       const stats=(await q`select count(*)::int as memories,count(*) filter(where lifecycle_status='active')::int as active,count(*) filter(where embedding is not null)::int as indexed,max(created_at) as last_saved_at from public.memory_nodes where owner_id=${OWNER}::uuid`)[0];
-      return {status:'ok',server_version:VERSION,schema_version:info.schema_version,identity:'Matrix owner',...(schemaProfile==='repository_projection'?{profile:'repository_projection',canonical_contract:'unverified'}:schemaProfile==='repository_pinned_dev'?{profile:'repository_pinned_dev',canonical_contract:'unverified',semantic_equivalence:'unverified'}:{}),permissions:['resolve_current','search','fetch','related','list_recent','remember','supersede','status'],...stats};
+      return {status:'ok',server_version:VERSION,schema_version:info.schema_version,identity:'Matrix owner',...(schemaProfile==='repository_projection'?{profile:'repository_projection',canonical_contract:'unverified'}:schemaProfile==='repository_pinned_dev'?{profile:'repository_pinned_dev',language_profile:'es',dev_model:PINNED_DEV_MODEL,canonical_contract:'unverified',semantic_equivalence:'unverified'}:{}),permissions:['resolve_current','search','fetch','related','list_recent','remember','supersede','status'],...stats};
     });}
   };
 }
