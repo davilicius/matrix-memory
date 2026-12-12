@@ -24,4 +24,6 @@ jobs:
           npm test
           node --test services/mcp/*.test.mjs
       - name: Check production migration history
-        run: python3 tests/check-production-history.py
+        run: |
+          python3 tests/check-production-history.py
+          python3 scripts/build-self-hosted-baseline.py --check

@@ -52,3 +52,8 @@ deployment. The next implementation step is a reviewed canonical baseline
 and separate runtime/authorization/worker roles. Then add the worker, queue,
 sanitized workflow definitions, and a full clean-build test. Keep recovery
 and real-account acceptance behind the separate approval gate.
+
+The subsequent [repository-derived table projection](repository-baseline.md)
+and its PostgreSQL test cover more of the relational schema and a database
+queue. They retain explicit source and pgvector limits; they do not turn this
+minimal fixture into a canonical baseline or an operational candidate.
