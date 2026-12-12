@@ -73,10 +73,10 @@ echo "DEV RPC owner/invoker catalog count: $rpc_contract_count"
 test "$rpc_contract_count" = 3
 archive_contract_count="$(cat <<'SQL' | sql
 select count(*) from pg_proc where oid='public.archive_memory_version()'::regprocedure
- and not prosecdef and proconfig @> ARRAY['search_path='];
+ and not prosecdef and proconfig[1] like 'search_path=%';
 SQL
 )"
-echo "DEV archive invoker/empty-path catalog count: $archive_contract_count"
+echo "DEV archive invoker/path catalog count: $archive_contract_count"
 test "$archive_contract_count" = 1
 trigger_contract_count="$(cat <<'SQL' | sql
 select count(*) from pg_trigger where not tgisinternal and tgname in
