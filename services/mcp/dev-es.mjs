@@ -4,8 +4,10 @@ import { request as httpsRequest } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import postgres from 'postgres';
 import { createOAuthVerifier } from './oauth-verifier.mjs';
+import { createBridgeVerifier } from './bridge-proof.mjs';
 import { postgresIdentityLookup } from './identity.mjs';
 import { createRepositoryProjectionHandler, makeRepositoryProjectionFactory } from './repository-projection.mjs';
 
@@ -23,6 +25,10 @@ if (!caPath.startsWith(root + '/') || !process.env.MATRIX4_DEV_CA) throw new Err
 const ca = readFileSync(caPath);
 const issuer = 'https://synthetic.invalid';
 const resource = 'https://matrix.example.test/mcp';
+const bridgeKeyPath = process.env.MATRIX4_DEV_BRIDGE_PUBLIC_KEY;
+if (bridgeKeyPath && !resolve(bridgeKeyPath).startsWith(root + '/')) throw new Error('private_bridge_key_required');
+const bridgeContext = new AsyncLocalStorage();
+const verifyBridge = bridgeKeyPath ? createBridgeVerifier({ publicKey: readFileSync(bridgeKeyPath) }) : null;
 const previous = process.env.MATRIX4_DEV_ARTIFACT === 'previous_lexical';
 if (process.env.MATRIX4_DEV_ARTIFACT && !['pinned_es', 'previous_lexical'].includes(process.env.MATRIX4_DEV_ARTIFACT))
   throw new Error('invalid_dev_artifact');
@@ -44,7 +50,9 @@ const fetcher = url => new Promise((resolveResponse, reject) => {
 });
 const handler = createRepositoryProjectionHandler({
   pinnedDevModel: !previous,
-  verifyToken: createOAuthVerifier({ issuer, audience: resource, fetcher }),
+  verifyToken: verifyBridge
+    ? async () => bridgeContext.getStore() ?? null
+    : createOAuthVerifier({ issuer, audience: resource, fetcher }),
   lookupIdentity: postgresIdentityLookup(auth, true), backendFactory,
   resource, issuer, sink: () => {},
 });
@@ -58,9 +66,19 @@ const server = createServer(async (incoming, outgoing) => {
     if (incoming.url !== '/mcp') { outgoing.writeHead(404); outgoing.end(); return; }
     const chunks = [];
     for await (const chunk of incoming) chunks.push(chunk);
-    const response = await handler(new Request(resource, { method: incoming.method,
-      headers: incoming.headers,
-      body: ['GET', 'HEAD'].includes(incoming.method) ? undefined : Buffer.concat(chunks) }));
+    const body = Buffer.concat(chunks);
+    const bearer = /^Bearer ([A-Za-z0-9._-]+)$/.exec(incoming.headers.authorization ?? '');
+    const identity = verifyBridge && bearer ? verifyBridge(bearer[1], body) : null;
+    const headers = { ...incoming.headers };
+    if (verifyBridge) {
+      if (!identity) { outgoing.writeHead(401, { 'cache-control': 'no-store' }); outgoing.end('Unauthorized'); return; }
+      // The verified identity exists only in this request context. The MCP core
+      // still applies the live session/grant lookup and owner-bound backend.
+      headers.authorization = 'Bearer verified-bridge-context';
+    }
+    const response = await bridgeContext.run(identity, () => handler(new Request(resource, {
+      method: incoming.method, headers,
+      body: ['GET', 'HEAD'].includes(incoming.method) ? undefined : body })));
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   } catch {
