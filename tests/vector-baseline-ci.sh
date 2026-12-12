@@ -49,6 +49,7 @@ as_owner profiles/self-hosted/migrations/0002_owner_rls.sql
 as_owner profiles/self-hosted/migrations/0003_role_grants.sql
 as_owner profiles/self-hosted/migrations/0004_embedding_queue.sql
 as_owner profiles/self-hosted/migrations/0005_synthetic_completion.sql
+as_owner profiles/self-hosted/migrations/0006_portable_rpcs.sql
 
 test "$(printf "select count(*) from pg_class where relforcerowsecurity and relname in ('profiles','life_periods','entities','sources','memory_nodes','memory_edges','memory_entities','memory_versions','retrieval_history','legacy_directives','matrix_recall_requests');" | sql)" = 11
 test "$(printf "select am.amname from pg_class i join pg_am am on am.oid=i.relam where i.relname='memory_nodes_embedding_hnsw_idx';" | sql)" = hnsw

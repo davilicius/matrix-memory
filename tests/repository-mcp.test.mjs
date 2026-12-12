@@ -35,7 +35,7 @@ async function call(handler, bearer, method, params) {
   return { status: response.status, body };
 }
 
-test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and two synthetic identities', { timeout: 30000 }, async () => {
+test('MCP 1.8.0 portable reads and atomic writes use repository SQL and two synthetic identities', { timeout: 30000 }, async () => {
   const options = { path: socket + '/.s.PGSQL.5432', prepare: false, max: 4, connect_timeout: 5 };
   const admin = postgres('postgres://postgres@localhost/matrix_dev', options);
   const auth = postgres('postgres://matrix_dev_auth@localhost/matrix_dev', { ...options, max: 2 });
@@ -64,7 +64,7 @@ test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and t
 
     const catalog = await call(handler, a, 'tools/list', {});
     assert.equal(catalog.status, 200);
-    assert.deepEqual(catalog.body.result.tools.map(item => item.name).sort(), ['fetch', 'list_recent', 'status']);
+    assert.deepEqual(catalog.body.result.tools.map(item => item.name).sort(), ['fetch', 'list_recent', 'related', 'status']);
 
     const statusA = await call(handler, a, 'tools/call', { name: 'status', arguments: {} });
     const statusB = await call(handler, b, 'tools/call', { name: 'status', arguments: {} });
@@ -72,7 +72,7 @@ test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and t
     assert.equal(statusB.body.result.structuredContent.memories, 1);
     assert.equal(statusA.body.result.structuredContent.schema_version, null);
     assert.equal(statusA.body.result.structuredContent.canonical_contract, 'unverified');
-    assert.deepEqual(statusA.body.result.structuredContent.permissions.sort(), ['fetch', 'list_recent', 'status']);
+    assert.deepEqual(statusA.body.result.structuredContent.permissions.sort(), ['fetch', 'list_recent', 'related', 'status']);
 
     const listA = await call(handler, a, 'tools/call', { name: 'list_recent', arguments: { limit: 1 } });
     const first = listA.body.result.structuredContent;
@@ -94,8 +94,13 @@ test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and t
     assert.ok(!Object.hasOwn(own.body.result.structuredContent.memory, 'embedding'));
     assert.equal((await call(handler, b, 'tools/call', { name: 'fetch', arguments: { id: idA } })).body.result.isError, true);
     assert.equal((await call(handler, a, 'tools/call', { name: 'fetch', arguments: { id: idB } })).body.result.isError, true);
-    const unavailable = await call(handler, a, 'tools/call', { name: 'related', arguments: { id: idA } });
-    assert.ok(unavailable.body.error || unavailable.body.result?.isError);
+    const unrelated = await call(handler, a, 'tools/call', { name: 'related', arguments: { id: idA } });
+    assert.equal(unrelated.body.result.structuredContent.id, idA);
+    assert.equal(unrelated.body.result.structuredContent.memories.length, 0);
+    assert.equal((await call(handler, b, 'tools/call', { name: 'related', arguments: { id: idA } })).body.result.isError, true);
+    assert.equal((await call(handler, a, 'tools/call', { name: 'remember', arguments: {
+      event_key: 'synthetic:denied', memory_type: 'fact', title: 'Denied', content: 'Denied', source: { type: 'note' },
+    } })).body.result.isError, true);
 
     assert.equal((await admin`select recall_count from public.memory_nodes where id=${idA}::uuid`)[0].recall_count, 1);
     assert.equal((await admin`select count(*)::int as n from public.retrieval_history where owner_id=${owners[0]}::uuid`)[0].n, 1);
@@ -104,11 +109,62 @@ test('MCP 1.8.0 portable reads use actual repository SQL, PostgreSQL roles and t
     const memoryLogin = postgres('postgres://matrix_dev_app@localhost/matrix_dev', options);
     try { await assert.rejects(memoryLogin`select count(*) from matrix_auth.principals`, /permission denied/); }
     finally { await memoryLogin.end(); }
+
+    await admin`update matrix_auth.grants set role='manager' where owner_id=${owners[0]}::uuid`;
+    assert.deepEqual((await call(handler, a, 'tools/list', {})).body.result.tools.map(item => item.name).sort(),
+      ['fetch', 'list_recent', 'related', 'remember', 'status', 'supersede']);
+    const replacement = (event_key, title, relations = []) => ({
+      event_key, memory_type: 'fact', title, content: 'Synthetic content for ' + title,
+      source: { type: 'note', title: 'Synthetic source' }, relations,
+    });
+    const newArgs = replacement('synthetic:a:related', 'A related memory',
+      [{ target_node_id: idA, type: 'related_to' }]);
+    const saved = (await call(handler, a, 'tools/call', { name: 'remember', arguments: newArgs })).body.result;
+    assert.equal(saved.isError, undefined, JSON.stringify(saved));
+    const newId = saved.structuredContent.memory_id;
+    assert.ok(newId);
+    const retry = (await call(handler, a, 'tools/call', { name: 'remember', arguments: newArgs })).body.result;
+    assert.equal(retry.structuredContent.status, 'existing');
+    assert.equal(retry.structuredContent.memory_id, newId);
+    assert.equal(retry.structuredContent.same_content, true);
+    assert.equal((await admin`select count(*)::int as n from public.memory_nodes where owner_id=${owners[0]}::uuid and event_key='synthetic:a:related'`)[0].n, 1);
+    const related = (await call(handler, a, 'tools/call', { name: 'related', arguments: { id: idA, hops: 1 } })).body.result;
+    assert.equal(related.isError, undefined, JSON.stringify(related));
+    assert.ok(related.structuredContent.memories.some(item => item.node_id === newId || item.id === newId));
+    assert.ok(related.structuredContent.direct_relations.some(item => item.source_node_id === newId && item.target_node_id === idA));
+    assert.equal((await call(handler, b, 'tools/call', { name: 'related', arguments: { id: newId } })).body.result.isError, true);
+
+    await admin`update matrix_auth.grants set role='manager' where owner_id=${owners[1]}::uuid`;
+    const crossArgs = replacement('synthetic:b:cross', 'Cross account attempt',
+      [{ target_node_id: idA, type: 'related_to' }]);
+    assert.equal((await call(handler, b, 'tools/call', { name: 'remember', arguments: crossArgs })).body.result.isError, true);
+    assert.equal((await admin`select count(*)::int as n from public.memory_nodes where owner_id=${owners[1]}::uuid and event_key='synthetic:b:cross'`)[0].n, 0);
+    const bSaved = (await call(handler, b, 'tools/call', { name: 'remember', arguments: replacement('synthetic:shared', 'B private') })).body.result;
+    const aSaved = (await call(handler, a, 'tools/call', { name: 'remember', arguments: replacement('synthetic:shared', 'A private') })).body.result;
+    assert.equal(bSaved.isError, undefined, JSON.stringify(bSaved));
+    assert.equal(aSaved.isError, undefined, JSON.stringify(aSaved));
+    assert.notEqual(bSaved.structuredContent.memory_id, aSaved.structuredContent.memory_id);
+
+    const target = (await call(handler, a, 'tools/call', { name: 'fetch', arguments: { id: idA } })).body.result.structuredContent.memory;
+    const supersedeArgs = { target_id: idA, expected_updated_at: target.updated_at, scope: 'full',
+      reason: 'Synthetic correction', replacement: replacement('synthetic:a:supersede', 'A corrected memory') };
+    const superseded = (await call(handler, a, 'tools/call', { name: 'supersede', arguments: supersedeArgs })).body.result;
+    assert.equal(superseded.isError, undefined, JSON.stringify(superseded));
+    const supersedeRetry = (await call(handler, a, 'tools/call', { name: 'supersede', arguments: supersedeArgs })).body.result;
+    assert.equal(supersedeRetry.isError, undefined, JSON.stringify(supersedeRetry));
+    assert.equal(supersedeRetry.structuredContent.status, 'existing');
+    assert.equal((await admin`select lifecycle_status from public.memory_nodes where id=${idA}::uuid`)[0].lifecycle_status, 'superseded');
+    assert.equal((await admin`select count(*)::int as n from public.memory_edges where owner_id=${owners[0]}::uuid and target_node_id=${idA}::uuid and relation_type='supersedes'`)[0].n, 1);
+    assert.equal((await admin`select count(*)::int as n from public.memory_versions where owner_id=${owners[0]}::uuid and memory_node_id=${idA}::uuid`)[0].n, 1);
+    assert.equal((await call(handler, b, 'tools/call', { name: 'supersede', arguments: {
+      ...supersedeArgs, replacement: replacement('synthetic:b:supersede', 'B cross attempt'),
+    } })).body.result.isError, true);
+    assert.equal((await admin`select count(*)::int as n from public.memory_nodes where owner_id=${owners[1]}::uuid and event_key='synthetic:b:supersede'`)[0].n, 0);
     await admin`update matrix_auth.sessions set active=false where session_id='session-1'`;
     assert.equal((await call(handler, b, 'tools/call', { name: 'status', arguments: {} })).status, 403);
     assert.equal((await call(handler, token('a', 'session-0', { aud: 'https://wrong.invalid' }),
       'tools/call', { name: 'status', arguments: {} })).status, 401);
-    console.log('MCP repository projection PASS: catalog 3/8, status/list_recent/fetch, owner RLS, history, role separation, revocation');
+    console.log('MCP repository projection PASS: catalog 6/8, related, idempotent atomic writes, two owners, FORCE RLS, revocation');
   } finally {
     await Promise.allSettled([app.close(), auth.end(), admin.end()]);
   }
