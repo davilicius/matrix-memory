@@ -48,15 +48,17 @@ printf 'revoke all on database matrix_dev from public;\n' | sql
 cat profiles/self-hosted/migrations/0001_extensions.sql | sql
 for file in 0001_identity.sql 0002_repository_schema.sql 0002_owner_rls.sql \
   0003_role_grants.sql 0004_embedding_queue.sql 0005_synthetic_completion.sql \
-  0006_portable_rpcs.sql 0007_portable_recall.sql 0008_pinned_dev_embedding.sql; do
+  0006_portable_rpcs.sql 0007_portable_recall.sql 0008_pinned_dev_embedding.sql 0009_bridge_replay.sql; do
   as_owner "profiles/self-hosted/migrations/$file"
 done
 cat <<'SQL' | sql
 create role matrix_dev_app login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 create role matrix_dev_auth login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+create role matrix_dev_replay login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 grant matrix_app_runtime to matrix_dev_app;
 grant matrix_auth_reader to matrix_dev_auth;
-grant connect on database matrix_dev to matrix_dev_app,matrix_dev_auth;
+grant matrix_replay_writer to matrix_dev_replay;
+grant connect on database matrix_dev to matrix_dev_app,matrix_dev_auth,matrix_dev_replay;
 insert into matrix_auth.principals(issuer,subject,owner_id,active) values
  ('https://synthetic.invalid','a','11111111-1111-4111-8111-111111111111',true),
  ('https://synthetic.invalid','b','22222222-2222-4222-8222-222222222222',true);
@@ -91,6 +93,6 @@ test "$(docker inspect "$n8n" --format '{{.HostConfig.NetworkMode}}')" = none
 test "$(docker inspect "$pg" --format '{{.HostConfig.NetworkMode}}')" = none
 test -z "$(docker port "$n8n")"
 test -z "$(docker port "$pg")"
-stage=signed_bridge_trial
-node --test tests/n8n-signed-bridge-dev.test.mjs
+stage=gateway_mcp_trial
+node --test tests/n8n-gateway-mcp-dev.test.mjs
 printf '%s\n' 'N8N_SIGNED_BRIDGE_DEV trial_completed=true cleanup_pending=trap'

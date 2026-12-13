@@ -28,12 +28,20 @@ const resource = 'https://matrix.example.test/mcp';
 const bridgeKeyPath = process.env.MATRIX4_DEV_BRIDGE_PUBLIC_KEY;
 if (bridgeKeyPath && !resolve(bridgeKeyPath).startsWith(root + '/')) throw new Error('private_bridge_key_required');
 const bridgeContext = new AsyncLocalStorage();
-const verifyBridge = bridgeKeyPath ? createBridgeVerifier({ publicKey: readFileSync(bridgeKeyPath) }) : null;
+const verifyBridge = bridgeKeyPath ? createBridgeVerifier({ publicKey: readFileSync(bridgeKeyPath), reserve }) : null;
 const previous = process.env.MATRIX4_DEV_ARTIFACT === 'previous_lexical';
 if (process.env.MATRIX4_DEV_ARTIFACT && !['pinned_es', 'previous_lexical'].includes(process.env.MATRIX4_DEV_ARTIFACT))
   throw new Error('invalid_dev_artifact');
 const dbOptions = { path: root + '/.s.PGSQL.5432', prepare: false, connect_timeout: 5, max: 2 };
 const auth = postgres('postgres://matrix_dev_auth@localhost/matrix_dev', dbOptions);
+const replay = bridgeKeyPath ? postgres('postgres://matrix_dev_replay@localhost/matrix_dev', dbOptions) : null;
+const reserve = replay ? async (proofSha256, expiresAt) => replay.begin(async sql => {
+  await sql`set local role matrix_replay_writer`;
+  await sql`delete from matrix_bridge.proof_nonces where expires_at < now()`;
+  const rows = await sql`insert into matrix_bridge.proof_nonces(proof_sha256, expires_at)
+    values (${proofSha256}, to_timestamp(${expiresAt})) on conflict do nothing returning proof_sha256`;
+  return rows.length === 1;
+}) : undefined;
 const backendFactory = makeRepositoryProjectionFactory('postgres://matrix_dev_app@localhost/matrix_dev',
   { ...dbOptions, max: 4 }, { pinnedDevModel: !previous });
 const fetcher = url => new Promise((resolveResponse, reject) => {
@@ -68,7 +76,7 @@ const server = createServer(async (incoming, outgoing) => {
     for await (const chunk of incoming) chunks.push(chunk);
     const body = Buffer.concat(chunks);
     const bearer = /^Bearer ([A-Za-z0-9._-]+)$/.exec(incoming.headers.authorization ?? '');
-    const identity = verifyBridge && bearer ? verifyBridge(bearer[1], body) : null;
+    const identity = verifyBridge && bearer ? await verifyBridge(bearer[1], body) : null;
     const headers = { ...incoming.headers };
     if (verifyBridge) {
       if (!identity) { outgoing.writeHead(401, { 'cache-control': 'no-store' }); outgoing.end('Unauthorized'); return; }
@@ -96,7 +104,7 @@ server.listen(socket, () => {
 async function shutdown() {
   server.closeAllConnections();
   await new Promise(done => server.close(done));
-  await Promise.allSettled([backendFactory.close(), auth.end()]);
+  await Promise.allSettled([backendFactory.close(), auth.end(), replay?.end()]);
 }
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);
