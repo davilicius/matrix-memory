@@ -27,8 +27,6 @@ const issuer = 'https://synthetic.invalid';
 const resource = 'https://matrix.example.test/mcp';
 const bridgeKeyPath = process.env.MATRIX4_DEV_BRIDGE_PUBLIC_KEY;
 if (bridgeKeyPath && !resolve(bridgeKeyPath).startsWith(root + '/')) throw new Error('private_bridge_key_required');
-const bridgeContext = new AsyncLocalStorage();
-const verifyBridge = bridgeKeyPath ? createBridgeVerifier({ publicKey: readFileSync(bridgeKeyPath), reserve }) : null;
 const previous = process.env.MATRIX4_DEV_ARTIFACT === 'previous_lexical';
 if (process.env.MATRIX4_DEV_ARTIFACT && !['pinned_es', 'previous_lexical'].includes(process.env.MATRIX4_DEV_ARTIFACT))
   throw new Error('invalid_dev_artifact');
@@ -42,6 +40,8 @@ const reserve = replay ? async (proofSha256, expiresAt) => replay.begin(async sq
     values (${proofSha256}, to_timestamp(${expiresAt})) on conflict do nothing returning proof_sha256`;
   return rows.length === 1;
 }) : undefined;
+const bridgeContext = new AsyncLocalStorage();
+const verifyBridge = bridgeKeyPath ? createBridgeVerifier({ publicKey: readFileSync(bridgeKeyPath), reserve }) : null;
 const backendFactory = makeRepositoryProjectionFactory('postgres://matrix_dev_app@localhost/matrix_dev',
   { ...dbOptions, max: 4 }, { pinnedDevModel: !previous });
 const fetcher = url => new Promise((resolveResponse, reject) => {
