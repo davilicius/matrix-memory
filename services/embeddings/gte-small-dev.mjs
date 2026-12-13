@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { pipeline, env } from '@huggingface/transformers';
 
-assert.equal(process.env.GITHUB_ACTIONS, 'true');
+assert.ok(process.env.GITHUB_ACTIONS === 'true' || process.env.MATRIX_PINNED_MODEL_VERIFIED === 'true');
 assert.ok(process.env.MATRIX4_MODEL_DIR);
 env.allowRemoteModels = false;
 env.allowLocalModels = true;

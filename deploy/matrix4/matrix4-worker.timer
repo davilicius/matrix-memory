@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule bounded Matrix worker (disabled by default)
+
+[Timer]
+OnCalendar=*:0/1
+Persistent=false
+Unit=matrix4-worker.service
+
+[Install]
+WantedBy=timers.target

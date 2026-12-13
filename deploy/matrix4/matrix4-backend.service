@@ -1,0 +1,25 @@
+[Unit]
+Description=Matrix isolated MCP backend (disabled by default)
+After=postgresql@16-matrix4.service
+Requires=postgresql@16-matrix4.service
+
+[Service]
+Type=simple
+User=matrix_backend
+Group=matrix_socket
+WorkingDirectory=/opt/matrix4/current
+EnvironmentFile=/etc/matrix4/backend.env
+RuntimeDirectory=matrix4
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/node services/mcp/matrix-bridge-server.mjs
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/run/matrix4
+
+[Install]
+WantedBy=multi-user.target

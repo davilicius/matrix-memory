@@ -1,0 +1,22 @@
+[Unit]
+Description=Matrix private n8n to Unix socket proxy (disabled by default)
+After=matrix4-backend.service
+Requires=matrix4-backend.service
+
+[Service]
+Type=simple
+User=matrix_proxy
+Group=matrix_socket
+WorkingDirectory=/opt/matrix4/current
+EnvironmentFile=/etc/matrix4/proxy.env
+ExecStart=/usr/bin/node services/mcp/private-proxy.mjs
+Restart=on-failure
+RestartSec=5
+MemoryMax=128M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

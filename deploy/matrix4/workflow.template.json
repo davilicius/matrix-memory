@@ -1,0 +1,126 @@
+{
+  "id": "matrix4-private-template",
+  "name": "Matrix private gateway template (inactive)",
+  "nodes": [
+    {
+      "id": "0a03cb01-1000-4000-8000-000000000001",
+      "name": "Private bridge webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "REPLACE_WITH_PRIVATE_PATH_AFTER_APPROVAL",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "REPLACE_WITH_PRIVATE_PATH_AFTER_APPROVAL"
+    },
+    {
+      "id": "0a03cb01-1000-4000-8000-000000000002",
+      "name": "Forward to private Matrix socket proxy",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:18080/mcp",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $json.headers['x-matrix-proof'] }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json, text/event-stream"
+            },
+            {
+              "name": "MCP-Protocol-Version",
+              "value": "2025-11-25"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "autodetect",
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "0a03cb01-1000-4000-8000-000000000003",
+      "name": "Return Matrix response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.statusCode === 200 ? $json.body : { error: 'Matrix authorization rejected' }) }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-Matrix-N8n-Executed",
+                "value": "matrix4-private"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Private bridge webhook": {
+      "main": [
+        [
+          {
+            "node": "Forward to private Matrix socket proxy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forward to private Matrix socket proxy": {
+      "main": [
+        [
+          {
+            "node": "Return Matrix response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveExecutionProgress": false
+  },
+  "active": false
+}

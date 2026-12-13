@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "profile": "es",
+  "state": "disabled-by-default",
+  "destination": "VM103-only-after-separate-authorization",
+  "postgresql": {
+    "version": "16",
+    "cluster": "matrix4",
+    "port": 5543,
+    "database": "matrix",
+    "socket": "/run/postgresql/.s.PGSQL.5543",
+    "pgvector": "0.8.7",
+    "data": "/var/lib/postgresql/16/matrix4",
+    "sharedClusterTouched": false
+  },
+  "services": [
+    {
+      "name": "matrix4-gateway",
+      "user": "matrix_gateway",
+      "listener": "/run/matrix4-gateway/gateway.sock",
+      "enabled": false
+    },
+    {
+      "name": "matrix4-backend",
+      "user": "matrix_backend",
+      "listener": "/run/matrix4/matrix.sock",
+      "enabled": false
+    },
+    {
+      "name": "matrix4-proxy",
+      "user": "matrix_proxy",
+      "listener": "127.0.0.1:18080",
+      "enabled": false
+    },
+    {
+      "name": "matrix4-worker",
+      "user": "matrix_worker",
+      "timerEnabled": false
+    }
+  ],
+  "n8n": {
+    "version": "2.29.10 Community",
+    "workflow": "deploy/matrix4/workflow.template.json",
+    "active": false,
+    "importedByInstaller": false
+  },
+  "realIdentity": {
+    "issuer": "required",
+    "introspection": "required",
+    "signingKey": "external-custody-required",
+    "replay": "matrix_bridge.proof_nonces"
+  },
+  "approval": {
+    "install": "separate-David-authorization-required",
+    "firstAccount": "capacity-IdP-custody-recovery-gates",
+    "merge": false,
+    "pilot": false
+  }
+}

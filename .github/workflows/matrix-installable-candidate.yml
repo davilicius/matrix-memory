@@ -1,0 +1,34 @@
+name: Matrix installable candidate static guard
+on:
+  pull_request:
+    paths:
+      - .github/workflows/matrix-installable-candidate.yml
+      - deploy/matrix4/**
+      - services/mcp/gateway.mjs
+      - services/mcp/gateway-server.mjs
+      - services/mcp/matrix-bridge-server.mjs
+      - services/mcp/private-proxy.mjs
+      - services/embeddings/worker-service.py
+      - services/embeddings/gte-small-dev.mjs
+      - services/mcp/repository-projection.mjs
+      - docs/matrix-4-installable-candidate.md
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check disabled manifest and installation syntax without running installer
+        run: |
+          bash -n deploy/matrix4/install.sh deploy/matrix4/remove.sh
+          node --check services/mcp/gateway.mjs
+          node --check services/mcp/gateway-server.mjs
+          node --check services/mcp/matrix-bridge-server.mjs
+          node --check services/mcp/private-proxy.mjs
+          node --check services/embeddings/gte-small-dev.mjs
+          python3 -c "import ast,pathlib; ast.parse(pathlib.Path('services/embeddings/worker-service.py').read_text())"
+          node -e "const f=require('fs'); const m=JSON.parse(f.readFileSync('deploy/matrix4/manifest.json')); const w=JSON.parse(f.readFileSync('deploy/matrix4/workflow.template.json')); if(m.state!=='disabled-by-default'||m.services.some(s=>s.enabled)||w.active||m.n8n.importedByInstaller)process.exit(1)"
