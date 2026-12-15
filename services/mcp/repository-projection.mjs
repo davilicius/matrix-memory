@@ -1,13 +1,15 @@
 import { makeBackendFactory } from '../../supabase/functions/matrix-mcp/db.ts';
 import { createSelfHostedHandler } from './runtime.mjs';
 
-// DEV reconstruction only. Search and resolve_current are lexical projections
-// with explicit degradation; this does not assert hybrid/model equivalence.
+// The default projection is lexical. The local pinned profile reuses the
+// reviewed DEV ranking path with a separate persisted destination contract.
 export const repositoryProjectionOperations = Object.freeze(['status', 'list_recent', 'fetch', 'related', 'remember', 'supersede', 'search', 'resolve_current']);
 
-export function makeRepositoryProjectionFactory(databaseUrl, connectionOptions = {}, { pinnedDevModel = false } = {}) {
+export function makeRepositoryProjectionFactory(databaseUrl, connectionOptions = {}, { pinnedDevModel = false, pinnedLocalModel = false } = {}) {
+  if (pinnedDevModel && pinnedLocalModel) throw new Error('only one pinned profile may be selected');
   if (pinnedDevModel && process.env.GITHUB_ACTIONS !== 'true' && process.env.MATRIX_PINNED_MODEL_VERIFIED !== 'true') throw new Error('pinned DEV projection requires disposable CI');
-  const profile = pinnedDevModel ? 'repository_pinned_dev' : 'repository_projection';
+  if (pinnedLocalModel && process.env.MATRIX_LOCAL_PINNED_MODEL_ENABLED !== 'true') throw new Error('pinned local profile disabled');
+  const profile = pinnedLocalModel ? 'repository_pinned_local' : pinnedDevModel ? 'repository_pinned_dev' : 'repository_projection';
   const factory = makeBackendFactory(databaseUrl, 4, 'matrix_app_runtime', profile, connectionOptions);
   return {
     forOwner(ownerId) {

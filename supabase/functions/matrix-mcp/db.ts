@@ -5,13 +5,15 @@ import { addSpelling } from './spelling.ts';
 import { loadSpelling } from './spelling-db.ts';
 import { topicScopes, selectRecentTopics, resolveWithRecent } from './current-topic.ts';
 const PINNED_DEV_MODEL='Supabase/gte-small@93b36ff09519291b77d6000d2e86bd8565378086';
+const isPinned=(profile:string)=>profile==='repository_pinned_dev'||profile==='repository_pinned_local';
+const pinnedLabel=(profile:string)=>profile==='repository_pinned_local'?{model_revision:PINNED_DEV_MODEL}:{dev_model:PINNED_DEV_MODEL};
 
-export function makeBackendFactory(databaseUrl:string,maxConnections=4,databaseRole:'authenticated'|'matrix_app_runtime'='authenticated',schemaProfile:'canonical'|'repository_projection'|'repository_pinned_dev'='canonical',connectionOptions:any={}) {
+export function makeBackendFactory(databaseUrl:string,maxConnections=4,databaseRole:'authenticated'|'matrix_app_runtime'='authenticated',schemaProfile:'canonical'|'repository_projection'|'repository_pinned_dev'|'repository_pinned_local'='canonical',connectionOptions:any={}) {
   const sharedSql=postgres(databaseUrl,{...connectionOptions,prepare:false,max:maxConnections,idle_timeout:10,connect_timeout:10,max_lifetime:60});
   return {forOwner:(ownerId:string)=>makeBackend(databaseUrl,ownerId,sharedSql,databaseRole,schemaProfile),close:()=>sharedSql.end()};
 }
 
-export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:ReturnType<typeof postgres>,databaseRole:'authenticated'|'matrix_app_runtime'='authenticated',schemaProfile:'canonical'|'repository_projection'|'repository_pinned_dev'='canonical'):Backend {
+export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:ReturnType<typeof postgres>,databaseRole:'authenticated'|'matrix_app_runtime'='authenticated',schemaProfile:'canonical'|'repository_projection'|'repository_pinned_dev'|'repository_pinned_local'='canonical'):Backend {
   const OWNER = ownerId;
   const sql=sharedSql??postgres(databaseUrl,{prepare:false,max:1,idle_timeout:10,connect_timeout:10,max_lifetime:60});
   async function tx(fn:(q:any)=>Promise<any>, isolation='') {
@@ -43,7 +45,7 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
         from public.memory_nodes n where n.owner_id=${OWNER}::uuid and n.id in (select id from chain) order by n.created_at desc,n.id limit 201`;
       const markDevConflict=(row:any)=>{
         const annotated=annotateMemory(row);
-        return schemaProfile==='repository_pinned_dev' && annotated.currentness==='active_candidate'
+        return isPinned(schemaProfile) && annotated.currentness==='active_candidate'
           && annotated.contradictions?.length
           ? {...annotated,currentness:'conflicted_candidate'} : annotated;
       };
@@ -81,14 +83,14 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
           }
           return {status:items.length?'supplemented':'no_match_in_recent_pool',items,topics:scopes.map(s=>({term:s.term,basis:s.basis})),pool_scanned:Math.min(rows.length,200),pool_truncated:rows.length>200,catalog_truncated:entities.length>500,coverage:'bounded_recent_topic_evidence_not_latest_state_guarantee'};
         }),enrich);
-      return {...currentContext(baseline),...(schemaProfile==='repository_projection'?{semantic_equivalence:'unverified',degradation:'lexical_dev_only'}:schemaProfile==='repository_pinned_dev'?{semantic_equivalence:'unverified',language_profile:'es',dev_model:PINNED_DEV_MODEL}:{}),spelling_candidates:baseline.spelling_candidates,spelling_successor_candidates:baseline.spelling_successor_candidates,spelling_context:baseline.spelling_context,recent_topic_candidates:recent.items,
+      return {...currentContext(baseline),...(schemaProfile==='repository_projection'?{semantic_equivalence:'unverified',degradation:'lexical_dev_only'}:isPinned(schemaProfile)?{semantic_equivalence:'unverified',language_profile:'es',...pinnedLabel(schemaProfile)}:{}),spelling_candidates:baseline.spelling_candidates,spelling_successor_candidates:baseline.spelling_successor_candidates,spelling_context:baseline.spelling_context,recent_topic_candidates:recent.items,
         recent_successor_candidates:recent.successor_candidates||[],
         recent_context:{...recent,items:undefined,successor_candidates:undefined},
         notice:'Candidatos y evidencia reciente del tema; revisar fuentes, fechas, sustituciones y contradicciones. La fecha de guardado no acredita vigencia y la búsqueda no es exhaustiva.'};
     },
     async search(args){
       const payload={...args,owner_id:OWNER,channel:'matrix-mcp'};
-      if(schemaProfile==='repository_pinned_dev'){
+      if(isPinned(schemaProfile)){
         const pinned=PINNED_DEV_MODEL;
         // Queue the query once per owner/text. A different model generation
         // never shares its vector with this DEV space.
@@ -122,25 +124,26 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
             if(memory.incompatible===0 && memory.compatible>0 && request?.query_text===args.query && request.status==='ready' &&
                request.embedding_model===pinned && request.embedding && request.unexpired){
               const r=(await q`select public.matrix_recall(${q.json({...payload,
-                query_embedding:JSON.parse(request.embedding),channel:'matrix-mcp-dev-pinned'})}::jsonb) as result`)[0].result;
+                query_embedding:JSON.parse(request.embedding),channel:'matrix-mcp-pinned'})}::jsonb) as result`)[0].result;
               return {ready:true,result:r,pending:memory.pending};
             }
             return {memory,request};
           },'isolation level repeatable read');
           if(state.ready){
-            return await finishSearch({...state.result,mode:'hybrid_dev_pinned',language_profile:'es',semantic_equivalence:'unverified',
-              dev_model:pinned,coverage:state.pending>0?'partial':'complete',pending_memories:state.pending,
+            return await finishSearch({...state.result,mode:schemaProfile==='repository_pinned_local'?'hybrid_pinned_local':'hybrid_dev_pinned',language_profile:'es',semantic_equivalence:'unverified',
+              ...pinnedLabel(schemaProfile),coverage:state.pending>0?'partial':'complete',pending_memories:state.pending,
               notice:state.pending>0
-                ? 'Cobertura vectorial parcial DEV: recuerdos pendientes sólo participan por FTS; sin paridad alojada.'
-                : 'Híbrido DEV con ONNX público fijado; sin paridad demostrada con el runtime alojado.'},args);
+                ? 'Cobertura vectorial parcial: recuerdos pendientes sólo participan por FTS; sin paridad alojada.'
+                : 'Híbrido con ONNX público fijado; sin paridad demostrada con el runtime alojado.'},args);
           }
           if(state.memory.incompatible>0 || state.memory.compatible===0 || state.request?.status==='error' ||
              (state.request?.embedding_model && state.request.embedding_model!==pinned))break;
           if(attempt<11)await new Promise(r=>setTimeout(r,250));
         }
-        const r=await tx(async q=>(await q`select public.matrix_recall(${q.json({...payload,channel:'matrix-mcp-dev-queue-fallback'})}::jsonb) as result`)[0].result);
-        return await finishSearch({...r,mode:'text_fallback',language_profile:'es',dev_model:pinned,semantic_equivalence:'unverified',
-          degradation:'pinned_dev_queue_not_ready',notice:'Cola o modelo DEV no listo; esta consulta usó sólo FTS español.'},args);
+        const r=await tx(async q=>(await q`select public.matrix_recall(${q.json({...payload,channel:'matrix-mcp-queue-fallback'})}::jsonb) as result`)[0].result);
+        return await finishSearch({...r,mode:'text_fallback',language_profile:'es',...pinnedLabel(schemaProfile),semantic_equivalence:'unverified',
+          degradation:schemaProfile==='repository_pinned_local'?'pinned_local_queue_not_ready':'pinned_dev_queue_not_ready',
+          notice:'Cola o modelo no listo; esta consulta usó sólo FTS español.'},args);
       }
       if(schemaProfile==='repository_projection'){
         // DEV lexical path: the hosted semantic RPC also enqueues into a
@@ -204,7 +207,7 @@ export function makeBackend(databaseUrl:string, ownerId:string,sharedSql?:Return
     async status(){return await tx(async q=>{
       const info=schemaProfile==='canonical'?(await q`select public.matrix_schema_info() as contract`)[0].contract:{schema_version:null};
       const stats=(await q`select count(*)::int as memories,count(*) filter(where lifecycle_status='active')::int as active,count(*) filter(where embedding is not null)::int as indexed,max(created_at) as last_saved_at from public.memory_nodes where owner_id=${OWNER}::uuid`)[0];
-      return {status:'ok',server_version:VERSION,schema_version:info.schema_version,identity:'Matrix owner',...(schemaProfile==='repository_projection'?{profile:'repository_projection',canonical_contract:'unverified'}:schemaProfile==='repository_pinned_dev'?{profile:'repository_pinned_dev',language_profile:'es',dev_model:PINNED_DEV_MODEL,canonical_contract:'unverified',semantic_equivalence:'unverified'}:{}),permissions:['resolve_current','search','fetch','related','list_recent','remember','supersede','status'],...stats};
+      return {status:'ok',server_version:VERSION,schema_version:info.schema_version,identity:'Matrix owner',...(schemaProfile==='repository_projection'?{profile:'repository_projection',canonical_contract:'unverified'}:isPinned(schemaProfile)?{profile:schemaProfile,language_profile:'es',...pinnedLabel(schemaProfile),canonical_contract:'unverified',semantic_equivalence:'unverified'}:{}),permissions:['resolve_current','search','fetch','related','list_recent','remember','supersede','status'],...stats};
     });}
   };
 }

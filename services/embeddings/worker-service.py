@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Bounded pinned-model worker for a future dedicated Matrix instance.
-Disabled unless a destination-specific service configuration enables it.
+"""Bounded pinned-model worker for the dedicated local Matrix instance.
+Disabled unless the destination-specific service configuration enables it.
 No Docker, shared PostgreSQL instance, network fetch or synthetic vector.
 """
 import json
@@ -33,7 +33,7 @@ def main():
     counts = {'ready': 0, 'stale': 0, 'lost': 0, 'empty': 0, 'retry': 0}
     for _ in range(4):
         try:
-            status = process_one(db, 60, 'pinned')
+            status = process_one(db, 60, 'local')
             counts[status] += 1
             if status == 'empty':
                 break

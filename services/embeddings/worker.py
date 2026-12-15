@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded Matrix queue worker for disposable CI; disabled by default."""
+"""Bounded Matrix queue logic; CLI is CI-only, local service is manual."""
 
 import argparse
 import hashlib
@@ -75,7 +75,7 @@ class PsqlContainer:
         return result == 't'
 
     def complete(self, job, vector, mode):
-        function = 'complete_synthetic' if mode == 'synthetic' else 'complete_pinned_dev'
+        function = {'synthetic':'complete_synthetic','pinned':'complete_pinned_dev','local':'complete_pinned_local'}[mode]
         return self.sql(f"select matrix_jobs.{function}({job['id']},"
                         f"'{job['lease_token']}','{vector}'::extensions.vector(384));")
 

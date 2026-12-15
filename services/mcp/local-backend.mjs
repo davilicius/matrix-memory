@@ -13,7 +13,7 @@ if (env.MATRIX_LOCAL_AUTH_ROLE === env.MATRIX_LOCAL_APP_ROLE) throw new Error('s
 const connection = { host: '/run/postgresql', port: 5543, database: 'matrix', prepare: false, idle_timeout: 10 };
 const auth = postgres({ ...connection, username: env.MATRIX_LOCAL_AUTH_ROLE, max: 2 });
 const backendFactory = makeRepositoryProjectionFactory({ ...connection, username: env.MATRIX_LOCAL_APP_ROLE, max: 4 },
-  {}, { pinnedDevModel: false });
+  {}, { pinnedLocalModel: env.MATRIX_LOCAL_PINNED_MODEL_ENABLED === 'true' });
 const lookup = credentialLookup(auth);
 const allowed = new Set(['status', 'list_recent', 'fetch', 'related', 'remember', 'supersede', 'search', 'resolve_current']);
 
@@ -45,7 +45,16 @@ const server = createServer(async (request, response) => {
     const parsed = schemas[call.operation].safeParse(call.arguments);
     if (!parsed.success) return reply(400, { error: 'invalid_arguments' });
     if (call.operation === 'remember' || call.operation === 'supersede') rejectSecrets(parsed.data);
-    const result = await backendFactory.forOwner(owner)[call.operation](parsed.data);
+    let result;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        result = await backendFactory.forOwner(owner)[call.operation](parsed.data);
+        break;
+      } catch (error) {
+        if (error?.code !== '40001' || !['search', 'resolve_current'].includes(call.operation) || attempt === 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 25 * (attempt + 1)));
+      }
+    }
     return reply(200, { result });
   } catch (error) {
     console.error('matrix_local_backend_error', error?.code ?? error?.name ?? 'unknown');

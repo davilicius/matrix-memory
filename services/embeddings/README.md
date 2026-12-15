@@ -1,4 +1,11 @@
-# Disposable synthetic embedding worker
+# Workers de embeddings Matrix
+
+El servicio local `worker-service.py` reutiliza la cola y la inferencia ONNX
+fijada, bajo la unidad manual `matrix4-worker.service`. Su contrato persistente
+es `0011_pinned_local_embedding.sql`; `0008_pinned_dev_embedding.sql` permanece
+sólo en CI. Ver [evidencia del punto 5](../../docs/matrix-4-point5-local-hybrid.md).
+
+## Worker sintético desechable
 
 `worker.py` is disabled by `profiles/self-hosted/worker.example.toml` and has
 no real-model mode. Its only entry point requires `--synthetic-dev`, a

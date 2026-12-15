@@ -1,4 +1,4 @@
-"""Fixed public ONNX files for the disposable MATRIX-4 integration only."""
+"""Fixed public ONNX files for the MATRIX-4 DEV and local profiles."""
 import hashlib
 from pathlib import Path
 

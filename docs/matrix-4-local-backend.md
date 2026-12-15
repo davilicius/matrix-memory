@@ -1,6 +1,6 @@
 # MATRIX-4: backend local con propietario vinculado a credencial
 
-Estado: componente local de prueba, sin autoarranque, cuentas reales, ruta pública, worker ni workflow n8n. Se instala sólo en la base PostgreSQL 16 dedicada. `0010_local_credentials.sql` agrega un registro de credenciales vacío e independiente de `0008_pinned_dev_embedding.sql` (sólo CI) y de `0009_bridge_replay.sql` (no instalado aquí).
+Estado del punto 4: componente local de prueba, sin autoarranque, cuentas reales, ruta pública ni workflow n8n. El punto 5 añadió un worker manual y búsqueda híbrida sobre la misma base dedicada; ver [resultado y límites](matrix-4-point5-local-hybrid.md). `0010_local_credentials.sql` es independiente de `0008_pinned_dev_embedding.sql` (sólo CI) y de `0009_bridge_replay.sql` (no instalado aquí).
 
 ## Contrato
 
@@ -9,7 +9,7 @@ Estado: componente local de prueba, sin autoarranque, cuentas reales, ruta públ
 - Cada operación usa el backend versionado con pool compartido acotado. El rol de aplicación es `NOINHERIT`, sin `SUPERUSER` ni `BYPASSRLS`; hace `SET LOCAL ROLE matrix_app_runtime` y `set_config('matrix.owner', owner, true)` dentro de la transacción. Las 11 tablas privadas conservan `FORCE ROW LEVEL SECURITY`. El contexto se descarta en `COMMIT`/`ROLLBACK` antes de reutilizar una conexión.
 - El proceso corre como usuario de sistema dedicado, con acceso por peer únicamente a dos logins Matrix en la base dedicada. El socket tiene permisos `0660` y directorio `0750`; no existe listener TCP. El acceso al grupo del socket equivale a poder usar una credencial válida y debe concederse por separado. Comprometer el proceso o su usuario de sistema permitiría manipular sus sesiones SQL; el proceso es parte de la frontera de confianza.
 - `deploy/matrix4/local-login-roles.sql` conserva el DDL de los dos logins sin contraseñas; `pg_hba` y `pg_ident` requieren dos entradas `local matrix ... peer map=matrix4_backend` limitadas al usuario de sistema `matrix_backend`, antes del rechazo general. Nunca se concedió CONNECT a otras bases.
-- El perfil reutilizado es `repository_projection`: `search` y `resolve_current` son léxicos y señalan degradación. Sin `0008` ni worker no se afirma búsqueda híbrida ni preparación del piloto.
+- En el punto 4 se usó `repository_projection` léxico. El punto 5 activa `repository_pinned_local` con la migración persistente `0011` y worker manual; la búsqueda híbrida probada sigue sin autorizar un piloto.
 
 ## Custodia, revocación y rotación
 
@@ -21,4 +21,4 @@ La opción futura es un endpoint/workflow OAuth individual con `requireExecuteAc
 
 ## Operación y recuperación
 
-Arranque manual solamente; la unidad permanece `disabled`. Límites combinados: PostgreSQL `MemoryMax=768M`, backend `MemoryMax=256M`, `MemorySwapMax=0` en ambos. Detener únicamente el backend si falla salud, aislamiento o memoria. Detener también PostgreSQL dedicado sólo si ese componente causa presión y con revisión de actividad; no tocar el clúster principal. La migración agrega sólo la tabla vacía; la reversión de código es revertir el commit de este tramo, y retirar tabla/roles exige una operación posterior específica. Antes de datos reales siguen pendientes la compuerta MATRIX-5, respaldo cifrado específico y restore aislado, aceptación semántica, OAuth/workflow individual y GO de David.
+Arranque manual solamente; las unidades permanecen `disabled`. El presupuesto del punto 4 fue PostgreSQL `MemoryMax=768M` y backend `MemoryMax=256M`, con `MemorySwapMax=0` en ambos. El punto 5 agregó hasta `768M` para worker, también con swap de cgroup 0; techo conjunto 1.75 GiB. Detener únicamente el worker si falla salud o memoria; desactivar el perfil híbrido del backend si aparece una regresión, conservando el contrato del punto 4. Detener PostgreSQL dedicado sólo si ese componente causa presión y con revisión de actividad; no tocar el clúster principal. La reversión de código es revertir el commit de este tramo; retirar tablas, columna o roles exige una operación posterior específica. Antes de datos reales siguen pendientes la compuerta MATRIX-5, respaldo cifrado específico y restore aislado, aceptación semántica, OAuth/workflow individual y GO de David.
