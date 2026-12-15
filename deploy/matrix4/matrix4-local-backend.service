@@ -1,0 +1,30 @@
+[Unit]
+Description=Matrix local owner-bound backend (manual start only)
+After=postgresql@16-matrix4.service
+Requires=postgresql@16-matrix4.service
+
+[Service]
+Type=simple
+User=matrix_backend
+Group=matrix_socket
+WorkingDirectory=/opt/matrix4/current
+Environment=MATRIX_LOCAL_BACKEND_ENABLED=true
+Environment=MATRIX_LOCAL_SOCKET=/run/matrix4/local.sock
+Environment=MATRIX_LOCAL_AUTH_ROLE=matrix_auth_login
+Environment=MATRIX_LOCAL_APP_ROLE=matrix_app_login
+RuntimeDirectory=matrix4
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/usr/bin/node services/mcp/local-backend.mjs
+MemoryAccounting=yes
+MemoryHigh=192M
+MemoryMax=256M
+MemorySwapMax=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/run/matrix4
+
+[Install]
+WantedBy=multi-user.target
