@@ -81,10 +81,16 @@ docker run --detach --rm --network none --name "$n8n" \
   -e EXECUTIONS_DATA_SAVE_ON_SUCCESS=none -e EXECUTIONS_DATA_SAVE_ON_ERROR=none \
   -e EXECUTIONS_DATA_SAVE_ON_PROGRESS=false "$n8n_image" >/dev/null
 test "$(docker exec "$n8n" n8n --version)" = 2.29.10
+stage=n8n_ready
+# /healthz is liveness; owner setup needs completed initialization and REST routes.
+n8n_ready() {
+  timeout 8s docker exec "$n8n" node -e "Promise.all(['/healthz/readiness','/rest/settings'].map(path=>fetch('http://127.0.0.1:5678'+path,{signal:AbortSignal.timeout(5000)}))).then(([ready,settings])=>process.exit(ready.status===200&&settings.status===200?0:1)).catch(()=>process.exit(1))"
+}
 for _ in $(seq 1 45); do
-  if docker exec "$n8n" node -e "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then break; fi
+  if n8n_ready; then break; fi
   sleep 2
 done
+n8n_ready
 stage=n8n_import_publish
 docker exec "$n8n" n8n import:workflow --input=/tmp/matrix-workflow.json >"$RUNNER_TEMP/n8n-bridge-import.log" 2>&1
 docker exec "$n8n" node /tmp/matrix-activate.mjs
