@@ -1,0 +1,223 @@
+{
+  "name": "Synthetic Matrix OAuth MCP",
+  "nodes": [
+    {
+      "id": "07945eff-e772-43dc-a115-000d1db95013",
+      "name": "Synthetic MCP",
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        300,
+        0
+      ],
+      "parameters": {
+        "authentication": "n8nOAuth2",
+        "requireExecuteAccess": false,
+        "includeUserInOutput": true,
+        "path": "matrix-oauth-dev"
+      }
+    },
+    {
+      "id": "51a5f55b-662c-4bb2-91e4-8b3a729c6162",
+      "name": "remember",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        260
+      ],
+      "parameters": {
+        "toolDescription": "remember a synthetic Matrix note. Returns only authorized fixture data.",
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/call",
+        "authentication": "none",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "parametersHeaders": {
+          "values": [
+            {
+              "name": "X-Bridge-Secret",
+              "valueProvider": "fieldValue",
+              "value": "__BRIDGE_SECRET_RUNTIME_ONLY__"
+            },
+            {
+              "name": "X-N8n-User",
+              "valueProvider": "fieldValue",
+              "value": "={{ $json.user.id }}"
+            },
+            {
+              "name": "X-Operation",
+              "valueProvider": "fieldValue",
+              "value": "remember"
+            },
+            {
+              "name": "X-Bridge-Request-Id",
+              "valueProvider": "fieldValue",
+              "value": "={{ $now.toMillis() + \":\" + Math.random().toString(36).slice(2, 14) + \":\" + $json.user.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "parametersBody": {
+          "values": [
+            {
+              "name": "title",
+              "valueProvider": "modelRequired"
+            },
+            {
+              "name": "content",
+              "valueProvider": "modelRequired"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "427458be-9248-458e-a3c5-59408041c6f9",
+      "name": "search",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        180
+      ],
+      "parameters": {
+        "toolDescription": "search a synthetic Matrix note. Returns only authorized fixture data.",
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/call",
+        "authentication": "none",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "parametersHeaders": {
+          "values": [
+            {
+              "name": "X-Bridge-Secret",
+              "valueProvider": "fieldValue",
+              "value": "__BRIDGE_SECRET_RUNTIME_ONLY__"
+            },
+            {
+              "name": "X-N8n-User",
+              "valueProvider": "fieldValue",
+              "value": "={{ $json.user.id }}"
+            },
+            {
+              "name": "X-Operation",
+              "valueProvider": "fieldValue",
+              "value": "search"
+            },
+            {
+              "name": "X-Bridge-Request-Id",
+              "valueProvider": "fieldValue",
+              "value": "={{ $now.toMillis() + \":\" + Math.random().toString(36).slice(2, 14) + \":\" + $json.user.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "parametersBody": {
+          "values": [
+            {
+              "name": "query",
+              "valueProvider": "modelRequired"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f1684c35-9f17-42e4-8fbd-b4fe0ce9a1be",
+      "name": "fetch",
+      "type": "@n8n/n8n-nodes-langchain.toolHttpRequest",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        180
+      ],
+      "parameters": {
+        "toolDescription": "fetch a synthetic Matrix note. Returns only authorized fixture data.",
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/call",
+        "authentication": "none",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "parametersHeaders": {
+          "values": [
+            {
+              "name": "X-Bridge-Secret",
+              "valueProvider": "fieldValue",
+              "value": "__BRIDGE_SECRET_RUNTIME_ONLY__"
+            },
+            {
+              "name": "X-N8n-User",
+              "valueProvider": "fieldValue",
+              "value": "={{ $json.user.id }}"
+            },
+            {
+              "name": "X-Operation",
+              "valueProvider": "fieldValue",
+              "value": "fetch"
+            },
+            {
+              "name": "X-Bridge-Request-Id",
+              "valueProvider": "fieldValue",
+              "value": "={{ $now.toMillis() + \":\" + Math.random().toString(36).slice(2, 14) + \":\" + $json.user.id }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "parametersBody": {
+          "values": [
+            {
+              "name": "id",
+              "valueProvider": "modelRequired"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "remember": {
+      "ai_tool": [
+        [
+          {
+            "node": "Synthetic MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search": {
+      "ai_tool": [
+        [
+          {
+            "node": "Synthetic MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fetch": {
+      "ai_tool": [
+        [
+          {
+            "node": "Synthetic MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveExecutionProgress": false
+  },
+  "active": false
+}
