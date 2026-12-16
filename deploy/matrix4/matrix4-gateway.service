@@ -1,0 +1,25 @@
+[Unit]
+Description=Matrix OAuth MCP gateway (disabled by default)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=matrix_gateway
+Group=matrix_gateway
+WorkingDirectory=/opt/matrix4/current
+EnvironmentFile=/etc/matrix4/gateway.env
+RuntimeDirectory=matrix4-gateway
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/node services/mcp/gateway-server.mjs
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/run/matrix4-gateway
+
+[Install]
+WantedBy=multi-user.target

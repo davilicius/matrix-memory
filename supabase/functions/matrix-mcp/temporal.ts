@@ -23,6 +23,7 @@ export function currentContext(result:any) {
   const seen=new Set<string>();
   const unique=rows.filter((r:any)=>{const id=r.id||r.node_id;if(seen.has(id))return false;seen.add(id);return true;});
   const active=unique.filter((r:any)=>r.currentness==='active_candidate');
-  const needsReview=unique.filter((r:any)=>['partially_replaced','replacement_scope_unreviewed','unknown'].includes(r.currentness));
-  return {history_id:result.history_id,mode:result.mode,current_candidates:active,needs_review:needsReview,historical_candidates:unique.filter((r:any)=>!active.includes(r)&&!needsReview.includes(r)),conflicts:unique.filter((r:any)=>r.contradictions?.length).map((r:any)=>({id:r.id||r.node_id,contradictions:r.contradictions})),coverage:'bounded_retrieval_not_complete_project_inventory',notice:'Candidatos según la evidencia recuperada. Revisar alcance parcial, fechas y contradicciones; no confundir fecha de guardado con fecha del hecho.',temporal_truncated:result.temporal_truncated};
+  const needsReview=unique.filter((r:any)=>['partially_replaced','replacement_scope_unreviewed','conflicted_candidate','unknown'].includes(r.currentness));
+  return {history_id:result.history_id,mode:result.mode,retrieval_coverage:result.coverage,
+    current_candidates:active,needs_review:needsReview,historical_candidates:unique.filter((r:any)=>!active.includes(r)&&!needsReview.includes(r)),conflicts:unique.filter((r:any)=>r.contradictions?.length).map((r:any)=>({id:r.id||r.node_id,contradictions:r.contradictions})),coverage:'bounded_retrieval_not_complete_project_inventory',notice:'Candidatos según la evidencia recuperada. Revisar alcance parcial, fechas y contradicciones; no confundir fecha de guardado con fecha del hecho.',temporal_truncated:result.temporal_truncated};
 }

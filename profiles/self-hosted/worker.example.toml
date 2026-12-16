@@ -1,0 +1,14 @@
+# Sanitized design profile only. No worker or model is deployed by this file.
+enabled = false
+concurrency = 1
+lease_seconds = 60
+max_attempts = 5
+embedding_dimensions = 384
+model_id = "REVIEWED_MODEL_ID_REQUIRED"
+model_revision = "PINNED_REVISION_REQUIRED"
+
+# A worker must claim through matrix_jobs.claim_one, set transaction-local
+# matrix.owner from the claim, verify current resource hash before embedding,
+# write only for matching owner/resource/hash, and call finish with the lease
+# token. On stale input, finish successfully without writing a vector.
+# A failed computation calls finish(false); a lost lease cannot commit.

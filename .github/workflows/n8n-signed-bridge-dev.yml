@@ -1,0 +1,39 @@
+name: Matrix signed bridge through n8n DEV
+on:
+  pull_request:
+    paths:
+      - .github/workflows/n8n-signed-bridge-dev.yml
+      - tests/n8n-signed-bridge-dev.sh
+      - tests/n8n-signed-bridge-dev.test.mjs
+      - tests/n8n-gateway-mcp-dev.test.mjs
+      - services/mcp/gateway.mjs
+      - services/mcp/gateway-server.mjs
+      - profiles/self-hosted/migrations/0009_bridge_replay.sql
+      - profiles/self-hosted/migrations/0000_roles.sql
+      - services/mcp/dev-es.mjs
+      - tests/fixtures/n8n-matrix-bridge.json
+      - tests/fixtures/n8n-matrix-client.mjs
+      - tests/fixtures/n8n-matrix-activate.mjs
+      - tests/fixtures/n8n-matrix-proxy.mjs
+      - services/mcp/bridge-proof.mjs
+      - services/mcp/bridge-proof.test.mjs
+      - services/mcp/dev-es.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-bridge-dev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install locked candidate dependencies in disposable runner
+        run: npm ci --no-audit --no-fund
+      - name: Install pinned official MCP reference client in disposable runner
+        run: npm install --no-save --package-lock=false --ignore-scripts @modelcontextprotocol/client@2.4.0
+      - name: Run one synthetic MCP lifecycle and signed calls through official n8n
+        run: |
+          node --test services/mcp/bridge-proof.test.mjs
+          bash tests/n8n-signed-bridge-dev.sh

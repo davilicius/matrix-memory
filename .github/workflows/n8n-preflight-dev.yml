@@ -1,0 +1,19 @@
+name: Matrix n8n isolated preflight DEV
+on:
+  pull_request:
+    paths:
+      - .github/workflows/n8n-preflight-dev.yml
+      - tests/n8n-preflight-dev.sh
+      - tests/fixtures/n8n-mcp-preflight.json
+permissions:
+  contents: read
+jobs:
+  n8n-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify pinned official n8n in unpublished disposable container
+        run: bash tests/n8n-preflight-dev.sh

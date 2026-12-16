@@ -1,0 +1,11 @@
+{
+  "fixture_version": 1,
+  "notes": "Fictional labels and relevance declared before execution; report observed top-k even when expectations fail.",
+  "cases": [
+    { "id": "paraphrase", "query": "automóvil descompuesto", "relevant": ["car"] },
+    { "id": "operations", "query": "reinicio del servidor de pruebas", "relevant": ["ops"] },
+    { "id": "negation", "query": "el servidor de pruebas no debe reiniciarse", "relevant": [] },
+    { "id": "date", "query": "encuentro ficticio del 5 de enero de 2026", "relevant": ["date"] },
+    { "id": "long", "prefix": "automóvil descompuesto ", "repeat": "y ", "repeat_count": 550, "relevant": ["car"] }
+  ]
+}
